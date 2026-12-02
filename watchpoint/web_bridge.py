@@ -1,41 +1,39 @@
-"""Puente web de Watch Point (Etapas W1 y W2).
+"""Puente web de Watch Point (Etapas W1, W2 y W3).
 
-Reemplaza a la ventana Tkinter: el nodo guarda la imagen y avisa aquí; este
-módulo la anuncia por WebSocket a las pestañas del visor abierto en el navegador.
+Conecta el nodo con el visor del navegador:
+  - El nodo guarda las imágenes en el historial (history.py) y avisa aquí.
+  - Este módulo anuncia los cambios por WebSocket a las pestañas abiertas y sirve
+    las imágenes, miniaturas y textos del historial por HTTP.
 
 Reglas de diseño (Spec §2.2 y §7):
   - El nodo solo PUBLICA y sigue: nunca espera respuesta de ningún navegador.
   - Cualquier fallo aquí se registra en el log y NUNCA llega al workflow.
-  - Las imágenes no viajan por el WebSocket: solo un aviso pequeño; el navegador
-    las baja por la ruta nativa /view de ComfyUI.
-
-W2 (aislamiento): cada pestaña tiene su propia cola y su propio "escritor".
-Así los mensajes llegan en orden, una pestaña lenta no frena a las demás y, si
-una pestaña se atrasa demasiado, se desconecta sola (el visor se reconecta).
+  - W2: cada pestaña tiene su propia cola y su propio "escritor": los mensajes
+    llegan en orden, una pestaña lenta no frena a las demás y, si una se atrasa
+    demasiado, se desconecta sola (el visor se reconecta).
+  - W3: el navegador nunca manda rutas de archivo; solo ids que se buscan en el
+    índice del historial (no hay forma de pedir archivos fuera de él).
 """
 
 import asyncio  # para colas y tareas sin bloquear el servidor
-import itertools  # contador que nunca repite números
 import json  # para leer los mensajes que manda el navegador
 import os  # para armar la ruta del archivo HTML del visor
-import threading  # candado para compartir datos entre hilos
-import time  # hora de recepción de cada imagen
 from urllib.parse import urlparse  # para comparar el origen de la petición
 
 from aiohttp import WSMsgType, web  # servidor web que ya usa ComfyUI
 
+from . import history  # historial de imágenes en disco (W3)
 from .logger import wp_logger  # log estructurado de Watch Point
 
 PREFIX = "/gmorks/watchpoint"  # todas las rutas del visor empiezan con esto
-PROTOCOL_VERSION = 1  # versión del protocolo de mensajes (para poder cambiarlo después)
+PROTOCOL_VERSION = 2  # versión del protocolo de mensajes (W3 cambió el formato: 1 -> 2)
 SEND_TIMEOUT = 2.0  # segundos máximos para enviarle UN mensaje a un navegador
 QUEUE_MAX = 256  # mensajes pendientes por pestaña (holgado para ráfagas); si se llena, esa pestaña se desconecta
+MAX_JSON_BODY = 64 * 1024  # tamaño máximo de una petición POST (64 KB)
+MAX_DELETE_IDS = 500  # máximo de ids por petición de borrado
 COMPONENT = "WebBridge"  # nombre que aparece en el log
 _VIEWER_FILE = os.path.join(os.path.dirname(__file__), "viewer", "index.html")  # página del visor
 
-_lock = threading.Lock()  # protege _latest (lo escribe el hilo del workflow y lo lee el servidor)
-_counter = itertools.count(1)  # numera los eventos: 1, 2, 3...
-_latest = None  # último evento publicado (para que una pestaña nueva vea algo al abrir)
 _clients = {}  # pestaña (WebSocket) -> su cola de mensajes (solo se toca desde el hilo del servidor)
 
 
@@ -47,19 +45,6 @@ def _get_loop():  # devuelve el bucle de eventos del servidor de ComfyUI (o None
         return None  # ...no hay a quién avisar
 
 
-def _snapshot():  # copia segura del último evento
-    with _lock:  # se bloquea mientras se lee
-        return dict(_latest) if _latest else None  # copia, o None si aún no hay nada
-
-
-def _normalize_text(text):  # convierte opt_signal_text a un string simple
-    if text is None:  # si no llegó texto...
-        return ""  # ...queda vacío
-    if isinstance(text, (list, tuple)):  # si llegó una lista de textos...
-        return "\n".join(str(t) for t in text)  # ...se unen una por línea
-    return str(text)  # cualquier otra cosa se convierte a texto
-
-
 def _post(message):  # entrega un mensaje al servidor SIN esperar (se puede llamar desde cualquier hilo)
     loop = _get_loop()  # bucle del servidor
     if loop is None or loop.is_closed():  # si no hay servidor...
@@ -67,24 +52,13 @@ def _post(message):  # entrega un mensaje al servidor SIN esperar (se puede llam
     loop.call_soon_threadsafe(_broadcast_now, message)  # se programa en el servidor y se sigue de inmediato
 
 
-def publish_image(files, width, height, node_id=None, text=None):  # anuncia una imagen nueva (la llama el nodo)
+def publish_history(added, removed):  # avisa que el historial cambió (la llama el nodo)
     try:  # todo va protegido: el workflow nunca debe enterarse de un fallo aquí
-        event = {  # el aviso que recibirá el navegador
-            "id": f"{int(time.time() * 1000)}-{next(_counter)}",  # identificador único del evento
-            "ts": int(time.time() * 1000),  # hora de recepción en milisegundos
-            "node_id": None if node_id is None else str(node_id),  # id del nodo Watch Point en el grafo
-            "count": len(files),  # cuántas imágenes trae el lote
-            "width": int(width),  # ancho en píxeles
-            "height": int(height),  # alto en píxeles
-            "images": list(files),  # archivos temporales (formato que entiende /view)
-            "text": _normalize_text(text),  # texto de opt_signal_text
-        }  # fin del evento
-        global _latest  # se va a reemplazar la variable global
-        with _lock:  # se bloquea mientras se escribe
-            _latest = event  # este es ahora el último evento
-        _post({"v": PROTOCOL_VERSION, "type": "image_received", "event": event})  # se anuncia a las pestañas
+        if not added and not removed:  # si no cambió nada...
+            return  # ...no se avisa
+        _post({"v": PROTOCOL_VERSION, "type": "history_changed", "added": added, "removed": removed})  # aviso a las pestañas
     except Exception as err:  # si algo falla...
-        wp_logger.error(f"No pude publicar la imagen: {err}", COMPONENT)  # ...solo se anota en el log
+        wp_logger.error(f"No pude anunciar el cambio de historial: {err}", COMPONENT)  # ...solo se anota en el log
 
 
 def publish_error(message, node_id=None):  # avisa al visor de un problema del nodo (ej. no se pudo guardar la imagen)
@@ -141,19 +115,88 @@ def _origin_denied(request):  # rechaza peticiones que vengan de otro sitio web
     return None  # permitido
 
 
+def _write_denied(request):  # protecciones extra para las rutas que BORRAN (mismo patrón que el editor de personajes)
+    if request.headers.get("X-Watchpoint") != "1":  # exige una cabecera propia (un sitio externo no puede mandarla sin permiso)
+        return web.json_response({"error": "Falta la cabecera X-Watchpoint."}, status=403)  # si falta, se rechaza
+    denied = _origin_denied(request)  # y además el origen debe ser el mismo
+    if denied is not None:  # si es otro origen...
+        return web.json_response({"error": "Origen no permitido."}, status=403)  # ...se rechaza
+    return None  # permitido
+
+
+# ---------------------------------------------------------------------------
+# Rutas HTTP
+# ---------------------------------------------------------------------------
 async def viewer_page(request):  # GET /gmorks/watchpoint/ -> la página del visor
     if not os.path.isfile(_VIEWER_FILE):  # si falta el archivo HTML...
         return web.Response(status=404, text="Falta watchpoint/viewer/index.html")  # ...error claro
     return web.FileResponse(_VIEWER_FILE, headers={"Cache-Control": "no-store"})  # se envía sin caché (para ver cambios al editarlo)
 
 
-async def state_route(request):  # GET /gmorks/watchpoint/state -> último evento y pestañas conectadas (útil para depurar)
+async def state_route(request):  # GET /gmorks/watchpoint/state -> resumen (útil para depurar)
     denied = _origin_denied(request)  # primero la protección de origen
     if denied is not None:  # si no está permitido...
         return denied  # ...se rechaza
-    return web.json_response({"v": PROTOCOL_VERSION, "clients": len(_clients), "latest": _snapshot()})  # estado en JSON
+    return web.json_response({"v": PROTOCOL_VERSION, "clients": len(_clients), "history": history.info()})  # estado en JSON
 
 
+async def history_route(request):  # GET /gmorks/watchpoint/history -> lista completa del historial
+    denied = _origin_denied(request)  # protección de origen
+    if denied is not None:  # si no está permitido...
+        return denied  # ...se rechaza
+    return web.json_response({"v": PROTOCOL_VERSION, "history": history.list_public()})  # lista en JSON
+
+
+async def image_route(request):  # GET /gmorks/watchpoint/image?id=...&kind=full|thumb -> imagen o miniatura
+    denied = _origin_denied(request)  # protección de origen
+    if denied is not None:  # si no está permitido...
+        return denied  # ...se rechaza
+    entry_id = request.query.get("id", "")  # id pedido (solo se busca en el índice; nunca se usa como ruta)
+    if request.query.get("kind") == "thumb":  # si piden la miniatura...
+        loop = asyncio.get_running_loop()  # bucle del servidor
+        path = await loop.run_in_executor(None, history.ensure_thumb, entry_id)  # se genera fuera del hilo principal
+    else:  # si piden la imagen completa...
+        path = history.get_path(entry_id)  # ruta guardada en el índice
+    if not path or not os.path.isfile(path):  # si no existe (o ya se borró)...
+        return web.Response(status=404, text="Imagen no encontrada.")  # ...404
+    response = web.FileResponse(path, headers={"Cache-Control": "private, max-age=86400, immutable"})  # el id es único por sesión: se puede cachear
+    response.content_type = "image/webp" if request.query.get("kind") == "thumb" else "image/png"  # tipo explícito (no depender de adivinarlo por la extensión)
+    return response  # se envía
+
+
+async def text_route(request):  # GET /gmorks/watchpoint/text?id=... -> texto (opt_signal_text) de esa imagen
+    denied = _origin_denied(request)  # protección de origen
+    if denied is not None:  # si no está permitido...
+        return denied  # ...se rechaza
+    text = history.get_text(request.query.get("id", ""))  # texto guardado (o None)
+    if text is None:  # si el id no existe...
+        return web.json_response({"error": "No encontrado."}, status=404)  # ...404
+    return web.json_response({"text": text})  # el texto
+
+
+async def delete_route(request):  # POST /gmorks/watchpoint/history/delete {"ids": [...]} -> borra imágenes del historial
+    denied = _write_denied(request)  # protecciones de escritura
+    if denied is not None:  # si no pasa...
+        return denied  # ...se rechaza
+    raw = await request.read()  # cuerpo de la petición
+    if len(raw) > MAX_JSON_BODY:  # si es demasiado grande...
+        return web.json_response({"error": "Petición demasiado grande."}, status=413)  # ...se rechaza
+    try:  # se interpreta
+        ids = json.loads(raw.decode("utf-8")).get("ids")  # lista de ids
+    except (UnicodeDecodeError, ValueError, AttributeError):  # si no es JSON válido...
+        return web.json_response({"error": "JSON no válido."}, status=400)  # ...error claro
+    if not isinstance(ids, list) or len(ids) > MAX_DELETE_IDS:  # debe ser una lista razonable...
+        return web.json_response({"error": "Lista de ids no válida."}, status=400)  # ...si no, error
+    loop = asyncio.get_running_loop()  # bucle del servidor
+    removed = await loop.run_in_executor(None, history.delete, ids)  # se borra fuera del hilo principal
+    if removed:  # si se borró algo...
+        _broadcast_now({"v": PROTOCOL_VERSION, "type": "history_changed", "added": [], "removed": removed})  # se avisa a TODAS las pestañas
+    return web.json_response({"removed": removed})  # resultado
+
+
+# ---------------------------------------------------------------------------
+# WebSocket
+# ---------------------------------------------------------------------------
 def _handle_client_message(ws, raw):  # procesa un mensaje que manda el navegador
     try:  # se intenta
         data = json.loads(raw)  # el mensaje es JSON
@@ -173,7 +216,7 @@ async def ws_route(request):  # GET /gmorks/watchpoint/ws -> WebSocket del visor
     _clients[ws] = queue  # esta pestaña ya recibe avisos
     writer = asyncio.ensure_future(_writer(ws, queue))  # su escritor propio
     try:  # se atiende a la pestaña
-        _enqueue(ws, {"v": PROTOCOL_VERSION, "type": "connected", "latest": _snapshot()})  # bienvenida con la última imagen
+        _enqueue(ws, {"v": PROTOCOL_VERSION, "type": "connected", "history": history.list_public()})  # bienvenida con todo el historial
         async for msg in ws:  # por cada mensaje que llegue...
             if msg.type == WSMsgType.TEXT:  # si es texto...
                 _handle_client_message(ws, msg.data)  # ...se procesa
@@ -206,7 +249,15 @@ def shutdown():  # limpieza al apagar ComfyUI (la llama el nodo)
 
 
 def register(routes):  # registra las rutas en el servidor de ComfyUI (se llama una vez al importar el paquete)
+    try:  # preparar el historial (crea la sesión y borra las anteriores) nunca debe impedir que cargue el resto
+        history.init()  # al arrancar ComfyUI: sesión nueva y limpieza de las viejas
+    except Exception as err:  # si falla...
+        wp_logger.error(f"No pude iniciar el historial: {err}", COMPONENT)  # ...se anota
     routes.get(PREFIX)(viewer_page)  # /gmorks/watchpoint
     routes.get(PREFIX + "/")(viewer_page)  # /gmorks/watchpoint/ (con diagonal final)
-    routes.get(PREFIX + "/state")(state_route)  # estado
+    routes.get(PREFIX + "/state")(state_route)  # resumen
+    routes.get(PREFIX + "/history")(history_route)  # lista del historial
+    routes.get(PREFIX + "/image")(image_route)  # imagen o miniatura
+    routes.get(PREFIX + "/text")(text_route)  # texto de una imagen
+    routes.post(PREFIX + "/history/delete")(delete_route)  # borrar imágenes
     routes.get(PREFIX + "/ws")(ws_route)  # WebSocket

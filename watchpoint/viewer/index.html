@@ -8,12 +8,12 @@
 /* Colores y valores base: neutros oscuros y apagados, un solo acento */
 :root {
   --bg: #161615;      /* fondo del visor */
-  --panel: #1d1d1b;   /* barra superior y panel lateral */
+  --panel: #1d1d1b;   /* barra superior, panel lateral e historial */
   --line: #33322e;    /* bordes finos */
   --hover: #272725;   /* fondo de botón al pasar el mouse */
   --text: #dad8d0;    /* texto principal */
   --muted: #8c8a82;   /* texto secundario */
-  --accent: #b39a63;  /* foco del teclado y botones activos */
+  --accent: #b39a63;  /* foco, selección y botones activos */
   --ok: #7a9e72;      /* conectado */
   --warn: #b8924f;    /* conectando */
   --bad: #b86a5e;     /* sin conexión o error */
@@ -21,7 +21,7 @@
 }
 * { box-sizing: border-box; }                       /* el padding no agranda las cajas */
 html, body { height: 100%; margin: 0; }             /* la página ocupa toda la ventana */
-body {                                              /* cuerpo: columna con barra arriba y visor abajo */
+body {                                              /* cuerpo: columna con barra arriba, visor en medio e historial abajo */
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--bg); color: var(--text);
   font: 14px/1.4 "Bahnschrift", "DIN Alternate", sans-serif; /* Bahnschrift viene con Windows 10/11 */
@@ -47,8 +47,8 @@ button {                                            /* botones: borde fino, sin 
   border-radius: 6px; padding: 5px 10px; transition: background-color 120ms;
 }
 button:hover:not(:disabled) { background: var(--hover); }   /* efecto al pasar el mouse */
-button:disabled { color: var(--muted); cursor: default; opacity: .5; } /* botón sin uso (ej. Texto sin texto) */
-button[aria-pressed="true"] { border-color: var(--accent); } /* botón activo (panel de texto abierto) */
+button:disabled { color: var(--muted); cursor: default; opacity: .5; } /* botón sin uso */
+button[aria-pressed="true"] { border-color: var(--accent); } /* botón activo (panel abierto, seguir última) */
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } /* foco visible con teclado */
 .body { flex: 1; display: flex; min-height: 0; }    /* zona principal: visor + panel lateral */
 .stage {                                            /* el visor de la imagen */
@@ -69,13 +69,30 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } 
 .side[hidden] { display: none; }                    /* oculto hasta que se pida */
 .side-head { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--muted); } /* título del panel */
 #text { flex: 1; margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; user-select: text; } /* el texto, seleccionable */
-body.fs .bar { display: none; }                     /* en pantalla completa se oculta la barra (Esc para salir) */
+.strip { flex: none; background: var(--panel); border-top: 1px solid var(--line); } /* franja del historial */
+.strip[hidden] { display: none; }                   /* oculta con el botón Historial o la tecla H */
+.strip-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px; color: var(--muted); } /* cabecera: conteo y botones */
+.strip-head .count { flex: 1; }                     /* el conteo empuja los botones a la derecha */
+.strip-head button { padding: 2px 8px; font-size: 13px; } /* botones más compactos */
+.thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 12px 12px; } /* fila de miniaturas con scroll horizontal */
+.thumb {                                            /* cada miniatura es un botón (se puede usar con teclado) */
+  position: relative; flex: none; width: 96px; height: 96px; padding: 0;
+  background: #0f0f0e; border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+}
+.thumb img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; } /* sin recortar: se ve la proporción real */
+.thumb.cur { border-color: var(--text); }           /* la que se está viendo */
+.thumb.sel { outline: 2px solid var(--accent); outline-offset: -2px; } /* las seleccionadas */
+.badge {                                            /* "2/4" en las imágenes que vienen en un lote */
+  position: absolute; right: 3px; bottom: 3px; padding: 0 4px; border-radius: 3px;
+  background: rgba(0, 0, 0, .7); color: var(--text); font-size: 11px;
+}
+body.fs .bar, body.fs .strip { display: none; }     /* en pantalla completa se ocultan barra e historial (Esc para salir) */
 </style>
 </head>
 <body>
 <header class="bar">                                    <!-- barra superior -->
   <div class="status"><i class="dot" id="dot" data-state="connecting"></i><span id="statusText">Conectando…</span></div> <!-- estado de conexión -->
-  <div class="meta" id="meta"></div>                <!-- resolución, hora y lote de la imagen actual -->
+  <div class="meta" id="meta"></div>                <!-- resolución, hora, lote y peso de la imagen actual -->
   <div class="spacer"></div>                        <!-- separador flexible -->
   <div class="tools">                               <!-- botones -->
     <span class="zoom" id="zoom">100%</span>        <!-- zoom actual -->
@@ -84,6 +101,7 @@ body.fs .bar { display: none; }                     /* en pantalla completa se o
     <button id="btnFit" title="Ajustar a la ventana (F)">Ajustar</button> <!-- ajustar a ventana -->
     <button id="btnActual" title="Tamaño real (1)">1:1</button>           <!-- tamaño real -->
     <button id="btnText" title="Mostrar u ocultar el texto (T)" aria-pressed="false" disabled>Texto</button> <!-- panel de texto -->
+    <button id="btnHist" title="Mostrar u ocultar el historial (H)" aria-pressed="true">Historial</button> <!-- franja de historial -->
     <button id="btnFs" title="Pantalla completa (Esc para salir)">Pantalla completa</button> <!-- fullscreen -->
   </div>
 </header>
@@ -97,21 +115,46 @@ body.fs .bar { display: none; }                     /* en pantalla completa se o
     <pre id="text"></pre>                           <!-- contenido de opt_signal_text -->
   </aside>
 </main>
+<footer class="strip" id="strip">                   <!-- historial de la sesión -->
+  <div class="strip-head">                          <!-- cabecera del historial -->
+    <span class="count" id="count">Historial vacío</span> <!-- cuántas imágenes y cuántas seleccionadas -->
+    <button id="btnFollow" title="Mostrar siempre la imagen más reciente" aria-pressed="true">Seguir última</button> <!-- seguir la última imagen -->
+    <button id="btnClear" title="Quitar la selección (Esc)" disabled>Quitar selección</button> <!-- limpiar selección -->
+    <button id="btnDelete" title="Borrar las imágenes seleccionadas del historial" disabled>Borrar selección</button> <!-- borrar -->
+  </div>
+  <div class="thumbs" id="thumbs"></div>            <!-- miniaturas, de la más vieja (izquierda) a la más nueva (derecha) -->
+</footer>
 <script>
 (() => {
   'use strict';                                                       // modo estricto: atrapa errores comunes
+  const API = '/gmorks/watchpoint';                                   // prefijo de las rutas del servidor
+  const PROTOCOL = 2;                                                 // versión del protocolo que entiende esta página
   const $ = (id) => document.getElementById(id);                      // atajo para buscar elementos por id
   const stage = $('stage'), img = $('img'), empty = $('empty');       // visor, imagen y mensaje vacío
   const dot = $('dot'), statusText = $('statusText'), meta = $('meta'); // estado de conexión y metadatos
   const zoomLabel = $('zoom'), side = $('side'), textBox = $('text'); // porcentaje, panel y texto
-  const btnText = $('btnText');                                       // botón del panel de texto
+  const btnText = $('btnText'), strip = $('strip'), thumbs = $('thumbs'); // botón de texto, historial y su fila
+  const btnFollow = $('btnFollow'), btnClear = $('btnClear'), btnDelete = $('btnDelete'); // botones del historial
+  const countLabel = $('count'), btnHist = $('btnHist');             // conteo y botón para mostrar el historial
 
   // Estado de la vista: tamaño real de la imagen, zoom, posición y modo ('fit' = ajustada, 'free' = manual)
-  const st = { natW: 0, natH: 0, scale: 1, x: 0, y: 0, mode: 'fit', latestId: null };
+  const st = { natW: 0, natH: 0, scale: 1, x: 0, y: 0, mode: 'fit' };
+  let history = [];                                                   // imágenes del historial, de la más vieja a la más nueva
+  const byId = new Map();                                             // id -> entrada (búsqueda rápida)
+  const thumbEls = new Map();                                         // id -> botón de miniatura (para no recrearlos)
+  let selected = new Set();                                           // ids seleccionados
+  let anchor = null;                                                  // última miniatura clicada (origen de Shift+clic)
+  let currentId = null;                                               // imagen que se está viendo
+  let follow = true;                                                  // ¿mostrar automáticamente la más reciente?
   let loadToken = 0;                                                  // numera las cargas para ignorar las que llegan tarde
+  const textCache = new Map();                                        // id -> texto ya pedido al servidor
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));         // limita un número entre un mínimo y un máximo
+  const imgUrl = (id, kind) => `${API}/image?id=${encodeURIComponent(id)}&kind=${kind}`; // URL de una imagen o miniatura
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;      // "1 imagen" / "3 imágenes" (con acento)
+  const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; // peso legible
 
+  // ---------------------------------------------------------------- zoom y movimiento
   function apply() {                                                  // pinta la imagen con el zoom y posición actuales
     img.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.scale})`; // mueve y escala
     img.style.imageRendering = st.scale >= 2 ? 'pixelated' : 'auto';  // al ampliar mucho se ven los píxeles nítidos
@@ -183,13 +226,14 @@ body.fs .bar { display: none; }                     /* en pantalla completa se o
     if (st.mode === 'fit') actualSize(); else fit();                  // si está ajustada pasa a 1:1, y viceversa
   });
 
-  new ResizeObserver(() => { if (st.mode === 'fit') fit(); }).observe(stage); // si cambia el tamaño de la ventana y está ajustada, se reajusta
+  new ResizeObserver(() => { if (st.mode === 'fit') fit(); }).observe(stage); // si cambia el tamaño del visor y está ajustada, se reajusta
 
   $('btnFit').onclick = fit;                                          // botón Ajustar
   $('btnActual').onclick = actualSize;                                // botón 1:1
   $('btnZoomIn').onclick = () => zoomCenter(1.25);                    // botón +
   $('btnZoomOut').onclick = () => zoomCenter(0.8);                    // botón −
 
+  // ---------------------------------------------------------------- panel de texto y pantalla completa
   function toggleText() {                                             // muestra u oculta el panel de texto
     if (btnText.disabled) return;                                     // sin texto no se abre
     const open = side.hidden;                                         // si estaba oculto, ahora se abre
@@ -198,24 +242,21 @@ body.fs .bar { display: none; }                     /* en pantalla completa se o
   }
   btnText.onclick = toggleText;                                       // botón Texto
 
+  function toggleStrip() {                                            // muestra u oculta el historial
+    strip.hidden = !strip.hidden;                                     // alterna
+    btnHist.setAttribute('aria-pressed', String(!strip.hidden));      // marca el botón
+  }
+  btnHist.onclick = toggleStrip;                                      // botón Historial
+
   $('btnFs').onclick = () => {                                        // pantalla completa
     if (document.fullscreenElement) document.exitFullscreen();        // si ya está, se sale
     else document.documentElement.requestFullscreen().catch(() => {}); // si no, se entra (si el navegador lo niega, se ignora)
   };
   document.addEventListener('fullscreenchange', () => {               // al entrar o salir de pantalla completa
-    document.body.classList.toggle('fs', !!document.fullscreenElement); // oculta la barra mientras dura
+    document.body.classList.toggle('fs', !!document.fullscreenElement); // oculta barra e historial mientras dura
   });
 
-  document.addEventListener('keydown', (e) => {                       // atajos de teclado
-    if (e.ctrlKey || e.metaKey || e.altKey) return;                   // no se pisan atajos del navegador
-    const k = e.key.toLowerCase();                                    // tecla en minúscula
-    if (k === 'f') fit();                                             // F = ajustar
-    else if (k === '1') actualSize();                                 // 1 = tamaño real
-    else if (k === '+' || k === '=') zoomCenter(1.25);                // + = acercar
-    else if (k === '-') zoomCenter(0.8);                              // - = alejar
-    else if (k === 't') toggleText();                                 // T = panel de texto
-  });
-
+  // ---------------------------------------------------------------- mensajes de la barra
   function setStatus(state) {                                         // actualiza el indicador de conexión
     dot.dataset.state = state;                                        // color del punto
     statusText.textContent = { open: 'Conectado', connecting: 'Conectando…', closed: 'Sin conexión, reintentando' }[state]; // texto
@@ -231,45 +272,203 @@ body.fs .bar { display: none; }                     /* en pantalla completa se o
     });
   }
 
-  function showEvent(ev) {                                            // muestra la imagen de un evento
-    if (!ev || !ev.images || !ev.images.length) return;               // si no trae imágenes, nada
-    if (ev.id === st.latestId) return;                                // si ya se está mostrando, no se reinicia la vista
-    const f = ev.images[0];                                           // se muestra la primera imagen del lote
-    const url = new URL('/view', location.origin);                    // ruta nativa de ComfyUI para servir archivos
-    url.search = new URLSearchParams({ filename: f.filename, type: f.type || 'temp', subfolder: f.subfolder || '' }).toString(); // parámetros del archivo
+  // ---------------------------------------------------------------- mostrar una imagen del historial
+  function metaFor(e) {                                               // arma las líneas de la barra para una imagen
+    const parts = [`${e.w}×${e.h}`, new Date(e.ts).toLocaleTimeString('es-MX', { hour12: false }), fmtBytes(e.bytes)]; // medidas, hora y peso
+    if (e.count > 1) parts.push(`imagen ${e.idx + 1} de ${e.count}`); // posición dentro del lote
+    if (e.node_id) parts.push(`nodo ${e.node_id}`);                   // nodo emisor
+    return parts;                                                     // lista de datos
+  }
+
+  function showEntry(id) {                                            // muestra una imagen del historial en el visor
+    const e = byId.get(id);                                           // sus datos
+    if (!e) return;                                                   // si no existe, nada
+    currentId = id;                                                   // es la que se está viendo
+    updateStrip();                                                    // se marca en el historial
     const token = ++loadToken;                                        // número de esta carga
     const probe = new Image();                                        // imagen auxiliar para precargar sin parpadeos
     probe.onload = () => {                                            // cuando ya cargó...
       if (token !== loadToken) return;                                // ...y no llegó otra más nueva mientras tanto
-      st.latestId = ev.id;                                            // se recuerda cuál se muestra
       st.natW = probe.naturalWidth;                                   // ancho real
       st.natH = probe.naturalHeight;                                  // alto real
-      img.src = url.toString();                                       // se pone en el visor
+      img.src = probe.src;                                            // se pone en el visor
       img.style.width = st.natW + 'px';                               // tamaño real en CSS
       img.style.height = st.natH + 'px';                              // tamaño real en CSS
       img.hidden = false;                                             // se muestra
       empty.hidden = true;                                            // se oculta el mensaje vacío
       if (st.mode === 'fit') fit(); else apply();                     // si estaba ajustada se reajusta; si no, se respeta el zoom manual
-      const t = new Date(ev.ts).toLocaleTimeString('es-MX', { hour12: false }); // hora de recepción
-      const parts = [`${ev.width}×${ev.height}`, t];                  // resolución y hora
-      if (ev.count > 1) parts.push(`lote de ${ev.count} (se muestra la primera)`); // aviso si es un lote
-      if (ev.node_id) parts.push(`nodo ${ev.node_id}`);               // nodo emisor
-      setMeta(parts, false);                                          // se escriben en la barra
-      textBox.textContent = ev.text || '';                            // texto del panel lateral
-      btnText.disabled = !ev.text;                                    // el botón solo sirve si hay texto
-      if (!ev.text && !side.hidden) toggleText();                     // si ya no hay texto, se cierra el panel
+      setMeta(metaFor(e), false);                                     // datos de la imagen en la barra
     };
     probe.onerror = () => {                                           // si el archivo no se pudo cargar
-      if (token === loadToken) setMeta(['No pude cargar la imagen (¿ComfyUI borró el archivo temporal?)'], true); // aviso en la barra
+      if (token === loadToken) setMeta(['No pude cargar la imagen (¿ya se borró del historial?)'], true); // aviso en la barra
     };
-    probe.src = url.toString();                                       // empieza la carga
+    probe.src = imgUrl(id, 'full');                                   // empieza la carga
+    loadText(e, token);                                               // y se pide su texto
   }
 
+  async function loadText(e, token) {                                 // trae el texto (opt_signal_text) de una imagen
+    btnText.disabled = !e.has_text;                                   // el botón solo sirve si hay texto
+    if (!e.has_text) {                                                // si no tiene texto...
+      textBox.textContent = '';                                       // ...se limpia
+      if (!side.hidden) toggleText();                                 // ...y se cierra el panel
+      return;                                                         // ...fin
+    }
+    try {                                                             // se intenta
+      if (!textCache.has(e.id)) {                                     // si no se había pedido...
+        const r = await fetch(`${API}/text?id=${encodeURIComponent(e.id)}`); // ...se pide
+        if (!r.ok) throw new Error('sin texto');                      // si falla, error
+        textCache.set(e.id, (await r.json()).text || '');             // se guarda en caché
+      }
+      if (token === loadToken) textBox.textContent = textCache.get(e.id); // se muestra si sigue siendo la imagen actual
+    } catch { if (token === loadToken) textBox.textContent = ''; }    // si algo falla, panel vacío
+  }
+
+  function clearViewer() {                                            // deja el visor como al inicio (historial vacío)
+    ++loadToken;                                                      // se invalidan cargas en curso
+    currentId = null;                                                 // nada actual
+    st.natW = st.natH = 0;                                            // sin imagen
+    img.hidden = true;                                                // se oculta la imagen
+    empty.hidden = false;                                             // se muestra el mensaje vacío
+    setMeta([], false);                                               // barra sin datos
+    btnText.disabled = true;                                          // sin texto
+    textBox.textContent = '';                                         // panel vacío
+    if (!side.hidden) toggleText();                                   // se cierra el panel de texto
+  }
+
+  // ---------------------------------------------------------------- franja del historial
+  function makeThumb(e) {                                             // crea el botón de miniatura de una imagen
+    const b = document.createElement('button');                       // es un botón (accesible con teclado)
+    b.className = 'thumb';                                            // estilo
+    b.dataset.id = e.id;                                              // guarda su id
+    b.title = metaFor(e).join('  ');                                  // al pasar el mouse muestra sus datos
+    const im = document.createElement('img');                         // la miniatura
+    im.loading = 'lazy';                                              // solo se pide cuando está cerca de verse
+    im.decoding = 'async';                                            // se decodifica sin frenar la página
+    im.alt = '';                                                      // decorativa
+    im.src = imgUrl(e.id, 'thumb');                                   // el servidor la genera la primera vez
+    b.appendChild(im);                                                // se agrega al botón
+    if (e.count > 1) {                                                // si es parte de un lote...
+      const g = document.createElement('span');                       // ...insignia
+      g.className = 'badge'; g.textContent = `${e.idx + 1}/${e.count}`; // "2/4"
+      b.appendChild(g);                                               // se agrega
+    }
+    b.addEventListener('click', (ev) => onThumbClick(e.id, ev));      // clic: abrir o seleccionar
+    return b;                                                         // listo
+  }
+
+  function updateStrip() {                                            // sincroniza la franja con la lista del historial
+    for (const [id, el] of thumbEls) {                                // miniaturas de imágenes que ya no existen...
+      if (!byId.has(id)) { el.remove(); thumbEls.delete(id); }        // ...se quitan
+    }
+    const ordered = history.map((e) => {                              // para cada imagen, de la más vieja a la más nueva...
+      let el = thumbEls.get(e.id);                                    // ...su miniatura existente
+      if (!el) { el = makeThumb(e); thumbEls.set(e.id, el); }         // ...o una nueva
+      el.classList.toggle('sel', selected.has(e.id));                 // marcada si está seleccionada
+      el.classList.toggle('cur', e.id === currentId);                 // marcada si es la actual
+      return el;                                                      // lista
+    });
+    thumbs.replaceChildren(...ordered);                               // se ordenan (mover nodos no recarga las imágenes)
+    const n = history.length, s = selected.size;                      // conteos
+    countLabel.textContent = n ? `${plural(n, 'imagen', 'imágenes')} en esta sesión${s ? ` · ${plural(s, 'seleccionada', 'seleccionadas')}` : ''}` : 'Historial vacío'; // texto de la cabecera
+    btnClear.disabled = !s;                                           // solo con selección
+    btnDelete.disabled = !s;                                          // solo con selección
+    btnFollow.setAttribute('aria-pressed', String(follow));           // estado del botón Seguir última
+  }
+
+  function onThumbClick(id, ev) {                                     // clic en una miniatura
+    if (ev.shiftKey && anchor && byId.has(anchor)) {                  // Shift+clic: selecciona el rango desde la última clicada
+      const a = history.findIndex((e) => e.id === anchor);            // posición de origen
+      const b = history.findIndex((e) => e.id === id);                // posición de destino
+      const [lo, hi] = a < b ? [a, b] : [b, a];                       // ordenadas
+      selected = new Set(history.slice(lo, hi + 1).map((e) => e.id)); // el rango queda seleccionado
+      updateStrip();                                                  // se repinta
+    } else if (ev.ctrlKey || ev.metaKey) {                            // Ctrl+clic: agrega o quita de la selección
+      if (selected.has(id)) selected.delete(id); else selected.add(id); // alterna
+      anchor = id;                                                    // nuevo origen
+      updateStrip();                                                  // se repinta
+    } else {                                                          // clic normal: abrir en el visor
+      anchor = id;                                                    // nuevo origen
+      follow = history.length > 0 && history[history.length - 1].id === id; // si es la última, vuelve a seguir; si no, se deja de seguir
+      showEntry(id);                                                  // se muestra
+    }
+  }
+
+  btnFollow.onclick = () => {                                         // botón Seguir última
+    follow = !follow;                                                 // alterna
+    if (follow && history.length) showEntry(history[history.length - 1].id); // al activarlo salta a la última
+    else updateStrip();                                               // si no, solo se repinta
+  };
+  btnClear.onclick = () => { selected = new Set(); updateStrip(); };  // quitar selección
+  btnDelete.onclick = async () => {                                   // borrar las imágenes seleccionadas
+    const ids = [...selected];                                        // ids a borrar
+    if (!ids.length) return;                                          // nada seleccionado
+    if (!confirm(`¿Borrar ${plural(ids.length, 'imagen', 'imágenes')} del historial? Se eliminan del disco.`)) return; // confirmación
+    try {                                                             // se pide al servidor
+      const r = await fetch(`${API}/history/delete`, {                // ruta de borrado
+        method: 'POST',                                               // es una escritura
+        headers: { 'Content-Type': 'application/json', 'X-Watchpoint': '1' }, // cabecera propia exigida por el servidor
+        body: JSON.stringify({ ids }),                                // ids a borrar
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);                 // si falla, error
+      // La lista se actualiza sola: el servidor avisa del cambio por el WebSocket a todas las pestañas.
+    } catch (err) { setMeta(['No pude borrar: ' + err.message], true); } // aviso en la barra
+  };
+
+  // ---------------------------------------------------------------- cambios en el historial
+  function setHistory(list) {                                         // reemplaza todo el historial (al conectar)
+    history = list.slice();                                           // copia
+    byId.clear(); history.forEach((e) => byId.set(e.id, e));          // índice por id
+    selected = new Set([...selected].filter((id) => byId.has(id)));   // se quitan selecciones de imágenes que ya no existen
+    if (!history.length) { clearViewer(); updateStrip(); return; }    // historial vacío (por ejemplo, ComfyUI se reinició)
+    if (currentId && !byId.has(currentId)) currentId = null;          // la imagen actual ya no existe
+    if (follow || !currentId) showEntry(history[history.length - 1].id); // se muestra la última (o la actual si no se sigue)
+    else showEntry(currentId);                                        // se mantiene la que se veía
+    updateStrip();                                                    // se repinta
+  }
+
+  function applyChange(added, removed) {                              // aplica un cambio: imágenes nuevas y/o borradas
+    const gone = new Set(removed || []);                              // ids que salieron
+    const known = new Set(history.map((e) => e.id));                  // ids que ya teníamos
+    history = history.filter((e) => !gone.has(e.id));                 // se quitan las borradas
+    (added || []).forEach((e) => { if (!known.has(e.id)) history.push(e); }); // se agregan las nuevas (sin duplicar)
+    byId.clear(); history.forEach((e) => byId.set(e.id, e));          // índice actualizado
+    selected = new Set([...selected].filter((id) => byId.has(id)));   // selección sin ids borrados
+    if (!history.length) { clearViewer(); updateStrip(); return; }    // se quedó vacío
+    const first = (added || []).find((e) => byId.has(e.id));          // primera imagen del lote nuevo
+    if (follow && first) showEntry(first.id);                         // si se sigue la última: se muestra la nueva
+    else if (currentId && !byId.has(currentId)) showEntry(history[history.length - 1].id); // si se borró la que veíamos: se salta a la última
+    else updateStrip();                                               // si no, solo se repinta
+    if (follow && first) thumbs.scrollLeft = thumbs.scrollWidth;      // la franja se desplaza al final para ver lo nuevo
+  }
+
+  // ---------------------------------------------------------------- teclado
+  document.addEventListener('keydown', (e) => {                       // atajos de teclado
+    if (e.ctrlKey || e.metaKey || e.altKey) return;                   // no se pisan atajos del navegador
+    const k = e.key.toLowerCase();                                    // tecla en minúscula
+    if (k === 'f') fit();                                             // F = ajustar
+    else if (k === '1') actualSize();                                 // 1 = tamaño real
+    else if (k === '+' || k === '=') zoomCenter(1.25);                // + = acercar
+    else if (k === '-') zoomCenter(0.8);                              // - = alejar
+    else if (k === 't') toggleText();                                 // T = panel de texto
+    else if (k === 'h') toggleStrip();                                // H = historial
+    else if (k === 'escape' && selected.size) { selected = new Set(); updateStrip(); } // Esc = quitar selección
+    else if (k === 'arrowleft' || k === 'arrowright') {               // flechas: imagen anterior o siguiente
+      e.preventDefault();                                             // evita que la franja se desplace sola
+      const i = history.findIndex((x) => x.id === currentId);         // posición actual
+      const j = clamp(i + (k === 'arrowleft' ? -1 : 1), 0, history.length - 1); // destino
+      if (i < 0 || j === i || !history.length) return;                // si no hay a dónde ir, nada
+      follow = j === history.length - 1;                              // al llegar a la última se vuelve a seguir
+      showEntry(history[j].id);                                       // se muestra
+      thumbEls.get(history[j].id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // la miniatura se mantiene a la vista
+    }
+  });
+
+  // ---------------------------------------------------------------- conexión con el servidor
   let ws = null, retry = 0, pingTimer = null, lastRx = 0;             // conexión, reintentos, temporizador de ping y hora del último mensaje recibido
   function connect() {                                                // abre el WebSocket con el servidor
     setStatus('connecting');                                          // estado: conectando
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';    // seguro si la página es https
-    ws = new WebSocket(`${proto}//${location.host}/gmorks/watchpoint/ws`); // misma dirección que ComfyUI
+    ws = new WebSocket(`${proto}//${location.host}${API}/ws`);        // misma dirección que ComfyUI
     ws.onopen = () => {                                               // conectado
       retry = 0; lastRx = Date.now(); setStatus('open');              // se reinicia el contador de reintentos y el reloj
       clearInterval(pingTimer);                                       // por si quedaba un temporizador viejo
@@ -282,9 +481,9 @@ body.fs .bar { display: none; }                     /* en pantalla completa se o
       lastRx = Date.now();                                            // la conexión está viva
       let m;                                                          // mensaje ya interpretado
       try { m = JSON.parse(e.data); } catch { return; }               // si no es JSON válido, se ignora
-      if (m.v && m.v !== 1) { setMeta(['Versión distinta del servidor: recarga la página'], true); return; } // protocolo incompatible
-      if (m.type === 'connected') showEvent(m.latest);                // al conectar: muestra la última imagen conocida
-      else if (m.type === 'image_received') showEvent(m.event);       // imagen nueva
+      if (m.v && m.v !== PROTOCOL) { setMeta(['Versión distinta del servidor: recarga la página'], true); return; } // protocolo incompatible
+      if (m.type === 'connected') setHistory(m.history || []);        // al conectar: se carga todo el historial
+      else if (m.type === 'history_changed') applyChange(m.added, m.removed); // imágenes nuevas o borradas
       else if (m.type === 'node_error') setMeta([m.message || 'Error en Watch Point'], true); // el nodo avisa de un problema
     };
     ws.onerror = () => { try { ws.close(); } catch {} };              // ante un error se cierra para que entre el reintento

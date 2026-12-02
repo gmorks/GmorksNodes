@@ -23,7 +23,7 @@ problemas y resolución; tareas pendientes en la tabla final).
 | W0    | Inspección del código real + análisis + plan            | **Completada** |
 | W1    | Visor web mínimo (sin Tkinter para `monitor_preview`)    | **Completada** (verificada en ComfyUI real el 2026-12-01) |
 | W2    | Aislamiento y robustez (reconexión, verificación)        | **Completada** (verificada en ComfyUI real el 2026-12-01) |
-| W3    | Historial de imágenes                                    | Pendiente      |
+| W3    | Historial de imágenes                                    | **Implementada, pendiente de verificación por el usuario** |
 | W4    | Integración con Discord (envío manual desde el historial)| Pendiente      |
 | W5    | Retiro de Tkinter (`windows.py`, `dialogs.py`)           | **Adelantada (Q4). Código listo; pendiente de que el usuario borre los archivos y verifique** |
 
@@ -157,6 +157,54 @@ problemas y resolución; tareas pendientes en la tabla final).
 
 ---
 
+## Etapa W3 — Historial de imágenes
+
+**Fecha de finalización:** 2026-12-02 (implementación; verificación con ComfyUI real pendiente)
+**Tipo:** medio riesgo (archivo nuevo `history.py`; cambia `node.py`, `web_bridge.py` y `viewer/index.html`; protocolo del WebSocket pasa a v2).
+
+### Decisiones del usuario
+- **Historial por sesión de ComfyUI:** al arrancar se crea una carpeta nueva y se borran las de sesiones anteriores (no persiste entre reinicios; esto sustituye la recomendación inicial del Spec §8 de hacerlo persistente).
+- **Se guardan todas las imágenes de un lote.**
+- **Cada PNG lleva el workflow incrustado** (arrastrable a ComfyUI), con el mismo patrón `PngInfo` del nodo Preview Image (Discord).
+
+### Decisiones de diseño tomadas durante la implementación
+- Carpeta: `data/watchpoint_history/s-AAAAMMDD-HHMMSS-<pid>/` (ya en `.gitignore`). La limpieza solo borra carpetas con ESE nombre y cuyo proceso ya no existe (no pisa a otro ComfyUI abierto a la vez); cualquier otro archivo en `data/` no se toca.
+- **Límites de seguridad dentro de la sesión** (editables al inicio de `history.py`): `MAX_ITEMS = 300` imágenes y `MAX_BYTES = 3 GB`; al pasarse se borran las más viejas, nunca las recién llegadas. Motivo: una sesión larga (p. ej. generación nocturna) no debe llenar el disco.
+- `--disable-metadata` de ComfyUI se respeta (PNG sin workflow).
+- ComfyUI no entrega `prompt_id` a los nodos (verificado en su código): cada imagen se identifica por nodo + hora + posición en el lote (`idx`/`count`).
+- Se guarda el PNG **una sola vez** (en el historial); la ventana flotante JS recibe una copia en `temp` (sin recodificar). Las miniaturas (320 px, WebP) se generan bajo demanda en el servidor, sin frenar el workflow.
+- El navegador nunca manda rutas, solo ids que se buscan en un índice en memoria (no hay forma de pedir archivos fuera del historial). El borrado exige la cabecera `X-Watchpoint: 1` y mismo origen.
+- Entradas ocultas nuevas en el nodo: `prompt` (PROMPT) y `extra_pnginfo` (EXTRA_PNGINFO). No cambian nada visible; las entradas del nodo siguen intactas.
+
+### Tareas completadas
+- `watchpoint/history.py` (nuevo): sesión, limpieza segura, guardado de lotes con metadatos, límites, miniaturas, borrado y consultas.
+- `watchpoint/web_bridge.py`: protocolo v2 (`connected` con todo el historial, `history_changed` con agregadas/borradas, `node_error`, `ping`/`pong`); rutas `/image`, `/text`, `/history`, `/history/delete`, `/state`.
+- `watchpoint/node.py`: `watch()` guarda en el historial y alimenta la flotante; si el historial falla, el workflow continúa y la flotante usa la vía anterior.
+- `watchpoint/viewer/index.html`: franja de historial (miniaturas con insignia de lote), clic para abrir, Ctrl+clic y Shift+clic para seleccionar, borrar selección, "Seguir última", flechas ←/→, tecla H; el borrado se refleja en todas las pestañas.
+
+### Resultados / verificación (simulada, fuera de ComfyUI)
+- `history.py`: sesión muerta borrada, sesión de proceso vivo y carpetas/archivos ajenos intactos; metadatos incrustados; límites por cantidad y espacio; contabilidad de bytes exacta; 1, 3 y 4 canales; fallo a mitad de lote conserva lo guardado; `--disable-metadata`; ids maliciosos no producen rutas.
+- Nodo: las 4 combinaciones de `floating_preview`/`monitor_preview`; fallo del historial no detiene el workflow.
+- Navegador real (Chromium): lotes, seguimiento y no-robo de la vista, selección (Ctrl/Shift), borrado con confirmación reflejado en 2 pestañas, borrar la imagen actual, recargar, vaciar y volver a llenar; 0 errores JS.
+- Seguridad HTTP: borrar sin cabecera 403, origen ajeno 403, JSON inválido 400, cuerpo enorme 413, ids con `../` sin efecto, imágenes con origen ajeno 403.
+- Regresión de W2 con el protocolo v2: ráfaga de 200 en orden, cliente atascado, servidor bloqueado, reconexión.
+
+### Problemas encontrados y resolución
+- Plural sin acento ("imagenes") en la cabecera del historial: corregido.
+- Miniaturas WebP servidas como `application/octet-stream`: ahora el tipo se fija explícitamente.
+
+### Pendiente (requiere ComfyUI real)
+1. Reiniciar ComfyUI y confirmar que la consola no muestra errores al arrancar y que `/gmorks/watchpoint/state` responde.
+2. Ejecutar un workflow con un lote de varias imágenes: todas aparecen en la franja con insignia `n/N`.
+3. Arrastrar un PNG del historial (clic derecho → guardar, o desde la carpeta de sesión) a ComfyUI: debe recuperar el workflow.
+4. Reiniciar ComfyUI: la carpeta de la sesión anterior se borra y el historial empieza vacío.
+5. `git status`: `data/watchpoint_history/` no debe aparecer.
+
+### Archivos modificados / creados
+- Creado: `watchpoint/history.py`. Modificados: `watchpoint/web_bridge.py`, `watchpoint/node.py`, `watchpoint/viewer/index.html`, este log.
+
+---
+
 ## Tareas pendientes
 
 | # | Tarea | Etapa | Prioridad | Estado |
@@ -167,7 +215,7 @@ problemas y resolución; tareas pendientes en la tabla final).
 | Q4 | Decidir con el usuario: ¿cuándo retirar Tkinter (`monitor_preview`)? | W5 | Baja | **Resuelta:** Tkinter se retira al confirmar W1/W2 (ComfyUI de prueba limpio, sin workflows de trabajo en riesgo) |
 | T1 | Implementar visor web mínimo (ruta HTTP de la página + WebSocket de eventos) | W1 | Alta | Hecho (falta verificar con ComfyUI real) |
 | T2 | Verificación de no bloqueo (cerrar navegador no afecta al workflow) | W2 | Alta | Hecho (verificado en ComfyUI real) |
-| T3 | Historial en `data/watchpoint_history/` con límites configurables | W3 | Media | Pendiente |
+| T3 | Historial en `data/watchpoint_history/` con límites configurables | W3 | Media | Hecho (falta verificar en ComfyUI real) |
 | T4 | Reutilizar `DiscordSender` desde Watch Point (envío manual) | W4 | Media | Pendiente |
 | T5 | Eliminar `windows.py`/`dialogs.py` tras paridad funcional acordada | W5 | Baja | Código listo; falta que el usuario borre los archivos (ver entrada W5) |
 
