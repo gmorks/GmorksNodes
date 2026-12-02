@@ -31,6 +31,10 @@ debug_logs/
 # Personal settings
 discord/config.ini
 
+# Historial de imágenes de Watch Point (se genera en uso, no va al repo)
+data/watchpoint_history/
+data/list_state.json
+
 # Files not yet ready to be uploaded
 beta/
 
