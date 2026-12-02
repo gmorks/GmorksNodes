@@ -5,115 +5,161 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Watch Point</title>
 <style>
-/* Colores y valores base: neutros oscuros y apagados, un solo acento */
 :root {
-  --bg: #161615;      /* fondo del visor */
-  --panel: #1d1d1b;   /* barra superior, panel lateral e historial */
-  --line: #33322e;    /* bordes finos */
-  --hover: #272725;   /* fondo de botón al pasar el mouse */
-  --text: #dad8d0;    /* texto principal */
-  --muted: #8c8a82;   /* texto secundario */
-  --accent: #b39a63;  /* foco, selección y botones activos */
-  --ok: #7a9e72;      /* conectado */
-  --warn: #b8924f;    /* conectando */
-  --bad: #b86a5e;     /* sin conexión o error */
-  color-scheme: dark; /* controles nativos (scroll, etc.) en oscuro */
+  --bg: #0c0f14;
+  --stage: #090c11;
+  --surface: #141a23;
+  --surface-2: #1a2230;
+  --surface-3: #222d3d;
+  --line: rgba(164, 184, 210, .12);
+  --line-strong: rgba(164, 184, 210, .22);
+  --text: #e8edf5;
+  --muted: #8996a8;
+  --muted-2: #657286;
+  --accent: #a78bfa;
+  --accent-soft: rgba(167, 139, 250, .15);
+  --cyan: #67d9e8;
+  --ok: #65d6a0;
+  --warn: #f2bd68;
+  --bad: #ff7d86;
+  color-scheme: dark;
 }
-* { box-sizing: border-box; }                       /* el padding no agranda las cajas */
-html, body { height: 100%; margin: 0; }             /* la página ocupa toda la ventana */
-body {                                              /* cuerpo: columna con barra arriba, visor en medio e historial abajo */
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; }
+body {
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--bg); color: var(--text);
-  font: 14px/1.4 "Bahnschrift", "DIN Alternate", sans-serif; /* Bahnschrift viene con Windows 10/11 */
+  font: 13px/1.45 Inter, "Segoe UI", system-ui, sans-serif;
+  letter-spacing: .01em;
 }
-.bar {                                              /* barra superior de herramientas */
-  display: flex; align-items: center; gap: 16px; flex: none;
-  height: 48px; padding: 0 12px;
-  background: var(--panel); border-bottom: 1px solid var(--line);
+.bar {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; gap: 14px; flex: none;
+  min-height: 58px; padding: 0 18px;
+  background: rgba(20, 26, 35, .96);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 8px 28px rgba(0,0,0,.18);
 }
-.status { display: flex; align-items: center; gap: 8px; min-width: 150px; } /* punto + texto de conexión */
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); } /* punto de estado */
-.dot[data-state="open"] { background: var(--ok); }        /* conectado */
-.dot[data-state="connecting"] { background: var(--warn); } /* conectando */
-.dot[data-state="closed"] { background: var(--bad); }      /* sin conexión */
-.meta { display: flex; gap: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; } /* resolución, hora, lote */
-.meta .err { color: var(--bad); }                   /* mensajes de error dentro de la barra */
-.spacer { flex: 1; }                                /* empuja los botones a la derecha */
-.tools { display: flex; align-items: center; gap: 6px; } /* grupo de botones */
-.zoom { min-width: 48px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; } /* porcentaje de zoom */
-button {                                            /* botones: borde fino, sin relleno */
-  font: inherit; color: var(--text); cursor: pointer;
-  background: transparent; border: 1px solid var(--line);
-  border-radius: 6px; padding: 5px 10px; transition: background-color 120ms;
+.status {
+  display: inline-flex; align-items: center; gap: 9px; flex: none;
+  min-width: 112px; padding: 7px 11px;
+  color: var(--text); font-size: 12px; font-weight: 650;
+  background: rgba(101,214,160,.08); border: 1px solid rgba(101,214,160,.16);
+  border-radius: 999px;
 }
-button:hover:not(:disabled) { background: var(--hover); }   /* efecto al pasar el mouse */
-button:disabled { color: var(--muted); cursor: default; opacity: .5; } /* botón sin uso */
-button[aria-pressed="true"] { border-color: var(--accent); } /* botón activo (panel abierto, seguir última) */
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } /* foco visible con teclado */
-.body { flex: 1; display: flex; min-height: 0; }    /* zona principal: visor + panel lateral */
-.stage {                                            /* el visor de la imagen */
-  position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none;
-  background: #0f0f0e;                              /* un poco más oscuro que la barra para que la imagen resalte */
+.dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--muted-2); box-shadow: 0 0 0 3px rgba(137,150,168,.10); }
+.dot[data-state="open"] { background: var(--ok); box-shadow: 0 0 0 3px rgba(101,214,160,.13), 0 0 12px rgba(101,214,160,.35); }
+.dot[data-state="connecting"] { background: var(--warn); box-shadow: 0 0 0 3px rgba(242,189,104,.13); }
+.dot[data-state="closed"] { background: var(--bad); box-shadow: 0 0 0 3px rgba(255,125,134,.13); }
+.meta { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.meta > * { padding: 5px 8px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.035); border-radius: 6px; }
+.meta .err { color: var(--bad); background: rgba(255,125,134,.08); }
+.spacer { flex: 1; min-width: 8px; }
+.tools { display: flex; align-items: center; gap: 5px; flex: none; }
+.zoom { min-width: 48px; margin-right: 3px; color: var(--cyan); text-align: right; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 34px; height: 34px; padding: 0 10px;
+  color: var(--text); font: inherit; font-size: 12px; font-weight: 600;
+  background: rgba(255,255,255,.035); border: 1px solid var(--line);
+  border-radius: 8px; cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .15s ease;
 }
-.stage.dragging { cursor: grabbing; }               /* mano cerrada mientras se arrastra */
-#img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none; } /* la imagen se mueve con transform */
-.empty {                                            /* mensaje cuando aún no llega ninguna imagen */
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  margin: 0; padding: 24px; text-align: center; color: var(--muted); max-width: 60ch; margin-inline: auto;
+button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--line-strong); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { color: var(--muted-2); cursor: default; opacity: .42; }
+button[aria-pressed="true"] { color: #d9ccff; background: var(--accent-soft); border-color: rgba(167,139,250,.42); }
+button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+/* Controles iconográficos: los títulos conservan la ayuda y accesibilidad */
+.tools button, .strip-actions button { width: 36px; min-width: 36px; padding: 0; font-size: 0; }
+.tools button::before, .strip-actions button::before {
+  content: ""; display: block; width: 16px; height: 16px;
+  background: currentColor; opacity: .92;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
-.empty[hidden] { display: none; }                   /* sin esto, display:flex le gana al atributo hidden y el mensaje no se oculta */
-.side {                                             /* panel lateral con opt_signal_text */
-  flex: none; width: 320px; display: flex; flex-direction: column;
-  background: var(--panel); border-left: 1px solid var(--line);
+#btnZoomOut { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12h14' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#btnZoomIn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5v14M5 12h14' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#btnFit { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#btnActual { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 8V4h4m8 0h4v4M20 16v4h-4M8 20H4v-4M8 12h8' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#btnText { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#btnHist { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 5h16v14H4zM8 9h8M8 13h8M8 16h5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#btnFs { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#btnFollow { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 7v5h-5M4 17v-5h5M5.5 9A7 7 0 0 1 18 6l2 1M4 17l2-1a7 7 0 0 0 12.5-3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#btnClear { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 6 12 12M18 6 6 18' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#btnDelete { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#btnSend { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m21 3-7.2 18-3.9-7.9L2 9.2 21 3ZM10 13l5-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#btnMin { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.body { flex: 1; display: flex; min-height: 0; }
+.stage { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background: radial-gradient(ellipse at 50% 45%, #121925 0%, var(--stage) 72%); }
+.stage.dragging { cursor: grabbing; }
+#img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none; filter: drop-shadow(0 16px 38px rgba(0,0,0,.28)); }
+.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 24px; text-align: center; color: var(--muted); max-width: 60ch; margin-inline: auto; }
+.empty[hidden] { display: none; }
+.side { flex: none; width: 340px; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); }
+.side[hidden] { display: none; }
+.side-head { padding: 13px 16px; border-bottom: 1px solid var(--line); color: var(--text); font-weight: 650; }
+#text { flex: 1; margin: 0; padding: 16px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: #b8c3d3; font: inherit; user-select: text; }
+.strip { flex: none; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -10px 30px rgba(0,0,0,.16); }
+.strip[hidden] { display: none; }
+.strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 54px; padding: 9px 16px; color: var(--muted); }
+.strip-head .count { flex: 1 1 auto; min-width: 160px; white-space: nowrap; color: var(--text); font-size: 12px; font-weight: 600; }
+.notice { flex: 0 1 auto; min-width: 0; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; color: var(--text); font-size: 12px; }
+.notice[hidden] { display: none; }
+.notice.ok { color: var(--ok); }
+.notice.err { color: var(--bad); }
+.strip.min .thumbs { display: none; }
+.strip-actions { display: flex; align-items: center; gap: 6px; }
+.strip-actions button { width: 36px; height: 34px; }
+#btnSend { color: #d9ccff; background: var(--accent-soft); border-color: rgba(167,139,250,.28); }
+#btnSend:hover:not(:disabled) { background: rgba(167,139,250,.24); border-color: rgba(167,139,250,.55); }
+.thumbs { display: flex; gap: 10px; overflow-x: auto; padding: 2px 16px 15px; scrollbar-color: #46536a transparent; scrollbar-width: thin; }
+.thumb { position: relative; flex: none; width: 104px; height: 104px; padding: 0; background: #0b0f15; border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,.16); }
+.thumb:hover:not(:disabled) { border-color: rgba(167,139,250,.7); background: #0b0f15; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.thumb.cur { border: 2px solid var(--cyan); }
+.thumb.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mark { position: absolute; top: 5px; right: 5px; min-width: 19px; height: 19px; line-height: 19px; padding: 0 4px; text-align: center; border-radius: 6px; background: rgba(7,10,15,.82); font-size: 11px; }
+.mark.sent { color: var(--ok); }
+.mark.failed { color: var(--bad); }
+.badge { position: absolute; right: 5px; bottom: 5px; padding: 2px 5px; border-radius: 5px; background: rgba(7,10,15,.82); color: var(--text); font-size: 10px; }
+body.fs .bar, body.fs .strip { display: none; }
+@media (max-width: 900px) {
+  .bar { gap: 8px; min-height: 52px; padding: 0 10px; }
+  .status { min-width: 0; padding: 6px 8px; }
+  .meta { gap: 4px; }
+  .meta > * { padding: 4px 5px; }
+  .tools { gap: 3px; }
+  .tools button { width: 32px; min-width: 32px; }
+  .zoom { min-width: 40px; }
+  .strip-head { padding: 8px 10px; }
+  .thumbs { padding-inline: 10px; }
 }
-.side[hidden] { display: none; }                    /* oculto hasta que se pida */
-.side-head { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--muted); } /* título del panel */
-#text { flex: 1; margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; user-select: text; } /* el texto, seleccionable */
-.strip { flex: none; background: var(--panel); border-top: 1px solid var(--line); } /* franja del historial */
-.strip[hidden] { display: none; }                   /* oculta con el botón Historial o la tecla H */
-.strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; color: var(--muted); } /* cabecera: conteo y botones (si no caben, pasan a otra fila) */
-.strip-head .count { flex: 1 1 auto; white-space: nowrap; } /* el conteo empuja los botones a la derecha */
-.notice { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; color: var(--text); } /* avisos de envío a Discord (clic para cerrarlos) */
-.notice[hidden] { display: none; }                  /* oculto cuando no hay aviso */
-.notice.ok { color: var(--ok); }                    /* envío correcto */
-.notice.err { color: var(--bad); }                  /* envío con error */
-.strip.min .thumbs { display: none; }               /* historial minimizado: solo queda la cabecera */
-.strip-head button { padding: 2px 8px; font-size: 13px; white-space: nowrap; } /* botones compactos y sin partir el texto en dos líneas */
-.thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 12px 12px; } /* fila de miniaturas con scroll horizontal */
-.thumb {                                            /* cada miniatura es un botón (se puede usar con teclado) */
-  position: relative; flex: none; width: 96px; height: 96px; padding: 0;
-  background: #0f0f0e; border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+@media (max-width: 620px) {
+  .bar { flex-wrap: wrap; padding: 8px 10px; }
+  .meta { order: 3; flex-basis: 100%; }
+  .spacer { display: none; }
+  .tools { margin-left: auto; }
+  .side { width: min(80vw, 300px); }
+  .strip-head .count { flex-basis: 100%; }
+  .notice { max-width: 100%; }
 }
-.thumb img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; } /* sin recortar: se ve la proporción real */
-.thumb.cur { border-color: var(--text); }           /* la que se está viendo */
-.thumb.sel { outline: 2px solid var(--accent); outline-offset: -2px; } /* las seleccionadas */
-.mark {                                             /* marca de envío a Discord en la esquina de la miniatura */
-  position: absolute; top: 3px; right: 3px; min-width: 16px; height: 16px; line-height: 16px; padding: 0 3px;
-  text-align: center; border-radius: 3px; background: rgba(0, 0, 0, .75); font-size: 11px;
-}
-.mark.sent { color: var(--ok); }                    /* ✓ enviada */
-.mark.failed { color: var(--bad); }                 /* ! con error */
-.badge {                                            /* "2/4" en las imágenes que vienen en un lote */
-  position: absolute; right: 3px; bottom: 3px; padding: 0 4px; border-radius: 3px;
-  background: rgba(0, 0, 0, .7); color: var(--text); font-size: 11px;
-}
-body.fs .bar, body.fs .strip { display: none; }     /* en pantalla completa se ocultan barra e historial (Esc para salir) */
 </style>
 </head>
 <body>
-<header class="bar">                                    <!-- barra superior -->
-  <div class="status"><i class="dot" id="dot" data-state="connecting"></i><span id="statusText">Conectando…</span></div> <!-- estado de conexión -->
-  <div class="meta" id="meta"></div>                <!-- resolución, hora, lote y peso de la imagen actual -->
-  <div class="spacer"></div>                        <!-- separador flexible -->
-  <div class="tools">                               <!-- botones -->
-    <span class="zoom" id="zoom">100%</span>        <!-- zoom actual -->
-    <button id="btnZoomOut" title="Alejar (-)">−</button>   <!-- alejar -->
-    <button id="btnZoomIn" title="Acercar (+)">+</button>   <!-- acercar -->
-    <button id="btnFit" title="Ajustar a la ventana (F)">Ajustar</button> <!-- ajustar a ventana -->
-    <button id="btnActual" title="Tamaño real (1)">1:1</button>           <!-- tamaño real -->
-    <button id="btnText" title="Mostrar u ocultar el texto (T)" aria-pressed="false" disabled>Texto</button> <!-- panel de texto -->
-    <button id="btnHist" title="Mostrar u ocultar el historial (H)" aria-pressed="true">Historial</button> <!-- franja de historial -->
-    <button id="btnFs" title="Pantalla completa (Esc para salir)">Pantalla completa</button> <!-- fullscreen -->
+<header class="bar">
+  <div class="status"><i class="dot" id="dot" data-state="connecting"></i><span id="statusText">Conectando…</span></div>
+  <div class="meta" id="meta"></div>
+  <div class="spacer"></div>
+  <div class="tools" aria-label="Controles del visor">
+    <span class="zoom" id="zoom">100%</span>
+    <button id="btnZoomOut" title="Alejar (-)" aria-label="Alejar"></button>
+    <button id="btnZoomIn" title="Acercar (+)" aria-label="Acercar"></button>
+    <button id="btnFit" title="Ajustar a la ventana (F)" aria-label="Ajustar a la ventana"></button>
+    <button id="btnActual" title="Tamaño real (1)" aria-label="Tamaño real"></button>
+    <button id="btnText" title="Mostrar u ocultar el texto (T)" aria-label="Mostrar texto" aria-pressed="false" disabled></button>
+    <button id="btnHist" title="Mostrar u ocultar el historial (H)" aria-label="Mostrar historial" aria-pressed="true"></button>
+    <button id="btnFs" title="Pantalla completa (Esc para salir)" aria-label="Pantalla completa"></button>
   </div>
 </header>
 <main class="body">                                     <!-- zona principal -->
@@ -127,14 +173,16 @@ body.fs .bar, body.fs .strip { display: none; }     /* en pantalla completa se o
   </aside>
 </main>
 <footer class="strip" id="strip">                   <!-- historial de la sesión -->
-  <div class="strip-head">                          <!-- cabecera del historial -->
-    <span class="count" id="count">Historial vacío</span> <!-- cuántas imágenes y cuántas seleccionadas -->
-    <span class="notice" id="notice" hidden></span> <!-- avisos de envío a Discord -->
-    <button id="btnFollow" title="Mostrar siempre la imagen más reciente que llegue" aria-pressed="true">Más reciente</button> <!-- seguir la última imagen -->
-    <button id="btnClear" title="Quitar la selección (Esc)" disabled>Quitar selección</button> <!-- limpiar selección -->
-    <button id="btnDelete" title="Borrar las imágenes seleccionadas del historial" disabled>Borrar selección</button> <!-- borrar -->
-    <button id="btnSend" title="Enviar a Discord" disabled>Enviar a Discord</button> <!-- enviar la selección (o la imagen actual) -->
-    <button id="btnMin" title="Minimizar o expandir las miniaturas" aria-expanded="true">Minimizar</button> <!-- minimizar la franja -->
+  <div class="strip-head">
+    <span class="count" id="count">Historial vacío</span>
+    <span class="notice" id="notice" hidden></span>
+    <div class="strip-actions" aria-label="Acciones del historial">
+      <button id="btnFollow" title="Mostrar siempre la imagen más reciente que llegue" aria-label="Seguir imagen más reciente" aria-pressed="true"></button>
+      <button id="btnClear" title="Quitar la selección (Esc)" aria-label="Quitar selección" disabled></button>
+      <button id="btnDelete" title="Borrar las imágenes seleccionadas del historial" aria-label="Borrar selección" disabled></button>
+      <button id="btnSend" title="Enviar a Discord" aria-label="Enviar a Discord" disabled>Enviar a Discord</button>
+      <button id="btnMin" title="Minimizar o expandir las miniaturas" aria-label="Minimizar historial" aria-expanded="true"></button>
+    </div>
   </div>
   <div class="thumbs" id="thumbs"></div>            <!-- miniaturas, de la más vieja (izquierda) a la más nueva (derecha) -->
 </footer>
