@@ -1,0 +1,98 @@
+# ---------------------------------------------------------------------------
+# GmorksNodes - Suite de nodos personalizados para ComfyUI (uso personal).
+#
+# v1.0.0: cierre del plan de refactor E0-E6 (ver docs/WORK_LOG.md y CHANGELOG.md).
+# Incluye metadatos mínimos, las dependencias de ejecución y la configuración
+# de la herramienta de pruebas (pytest).
+# ---------------------------------------------------------------------------
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+# ---------------------------------------------------------------------------
+# Metadatos del proyecto
+# ---------------------------------------------------------------------------
+[project]
+name = "gmorksnodes"
+version = "1.0.0"
+description = "Suite unificada de nodos y widgets para ComfyUI: Character Library, Character LoRA, Watch Point, Smart List Cycler, Preview Image (Discord) y Prompt Cleaner."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }                 # uso personal; ajusta la licencia si hace falta
+authors = [{ name = "Gmorks" }]
+keywords = ["comfyui", "comfyui-custom-nodes", "character-library", "watchpoint", "lora"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Operating System :: OS Independent",
+    "Private :: Do Not Upload",            # marca el paquete como no publicable
+]
+
+# Dependencias de ejecución (las mismas que requirements.txt).
+dependencies = [
+    "Pillow>=11.0.0",
+    "requests>=2.32.0",
+    "numpy>=1.26.0",
+]
+
+# Herramientas de desarrollo. Por ahora solo pytest.
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+# ---------------------------------------------------------------------------
+# ComfyUI / registro de nodos personalizados
+# Solo es relevante si algún día se publicara en el registro de ComfyUI.
+# Al ser de uso personal se deja como referencia y puede ignorarse.
+# ---------------------------------------------------------------------------
+[tool.comfy]
+PublisherId = "gmorks"
+DisplayName = "GmorksNodes"
+Icon = ""                                  # opcional: URL del icono del paquete
+# Los IDs registrados por la suite (informativo).
+NodeIds = [
+    "CharacterLoraSlot",
+    "GmorksCharacterLibrary",
+    "GmorksCharacterRefs",
+    "WPSmartListCycler",
+    "WatchPoint",
+    "PreviewImageWithDiscord",
+]
+
+# ---------------------------------------------------------------------------
+# Empaquetado (setuptools): incluir los subpaquetes y los recursos web
+# ---------------------------------------------------------------------------
+[tool.setuptools.packages.find]
+include = [
+    "core*",
+    "character_lora*",
+    "character_library*",
+    "wp_list*",
+    "watchpoint*",
+    "discord*",
+]
+namespaces = false
+
+# Datos que no son código y deben viajar con el paquete.
+[tool.setuptools.package-data]
+"*" = [
+    "web/*.js",
+    "*.json",
+    "*.ini",
+    "*.png",
+]
+
+# ---------------------------------------------------------------------------
+# pytest: herramienta de pruebas elegida para la suite
+#
+# Nota: las pruebas viven en ../tests (fuera del paquete). Es necesario porque
+# GmorksNodes/__init__.py importa módulos de ComfyUI y pytest importaría ese
+# paquete al recolectar cualquier test que estuviera dentro de esta carpeta.
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["../tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-ra"                            # resumen de motivos al final de la ejecución

@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+debug_logs/
+
+# Temporal
+*.tmp
+*.temp
+
+# Personal settings
+discord/config.ini
+
+# Files not yet ready to be uploaded
+beta/
+
+# Temporal Backup files
+*.backup

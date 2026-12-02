@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch Point</title>
+<style>
+/* Colores y valores base: neutros oscuros y apagados, un solo acento */
+:root {
+  --bg: #161615;      /* fondo del visor */
+  --panel: #1d1d1b;   /* barra superior y panel lateral */
+  --line: #33322e;    /* bordes finos */
+  --hover: #272725;   /* fondo de botón al pasar el mouse */
+  --text: #dad8d0;    /* texto principal */
+  --muted: #8c8a82;   /* texto secundario */
+  --accent: #b39a63;  /* foco del teclado y botones activos */
+  --ok: #7a9e72;      /* conectado */
+  --warn: #b8924f;    /* conectando */
+  --bad: #b86a5e;     /* sin conexión o error */
+  color-scheme: dark; /* controles nativos (scroll, etc.) en oscuro */
+}
+* { box-sizing: border-box; }                       /* el padding no agranda las cajas */
+html, body { height: 100%; margin: 0; }             /* la página ocupa toda la ventana */
+body {                                              /* cuerpo: columna con barra arriba y visor abajo */
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg); color: var(--text);
+  font: 14px/1.4 "Bahnschrift", "DIN Alternate", sans-serif; /* Bahnschrift viene con Windows 10/11 */
+}
+.bar {                                              /* barra superior de herramientas */
+  display: flex; align-items: center; gap: 16px; flex: none;
+  height: 48px; padding: 0 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.status { display: flex; align-items: center; gap: 8px; min-width: 150px; } /* punto + texto de conexión */
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); } /* punto de estado */
+.dot[data-state="open"] { background: var(--ok); }        /* conectado */
+.dot[data-state="connecting"] { background: var(--warn); } /* conectando */
+.dot[data-state="closed"] { background: var(--bad); }      /* sin conexión */
+.meta { display: flex; gap: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; } /* resolución, hora, lote */
+.meta .err { color: var(--bad); }                   /* mensajes de error dentro de la barra */
+.spacer { flex: 1; }                                /* empuja los botones a la derecha */
+.tools { display: flex; align-items: center; gap: 6px; } /* grupo de botones */
+.zoom { min-width: 48px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; } /* porcentaje de zoom */
+button {                                            /* botones: borde fino, sin relleno */
+  font: inherit; color: var(--text); cursor: pointer;
+  background: transparent; border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 10px; transition: background-color 120ms;
+}
+button:hover:not(:disabled) { background: var(--hover); }   /* efecto al pasar el mouse */
+button:disabled { color: var(--muted); cursor: default; opacity: .5; } /* botón sin uso (ej. Texto sin texto) */
+button[aria-pressed="true"] { border-color: var(--accent); } /* botón activo (panel de texto abierto) */
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } /* foco visible con teclado */
+.body { flex: 1; display: flex; min-height: 0; }    /* zona principal: visor + panel lateral */
+.stage {                                            /* el visor de la imagen */
+  position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none;
+  background: #0f0f0e;                              /* un poco más oscuro que la barra para que la imagen resalte */
+}
+.stage.dragging { cursor: grabbing; }               /* mano cerrada mientras se arrastra */
+#img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none; } /* la imagen se mueve con transform */
+.empty {                                            /* mensaje cuando aún no llega ninguna imagen */
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  margin: 0; padding: 24px; text-align: center; color: var(--muted); max-width: 60ch; margin-inline: auto;
+}
+.empty[hidden] { display: none; }                   /* sin esto, display:flex le gana al atributo hidden y el mensaje no se oculta */
+.side {                                             /* panel lateral con opt_signal_text */
+  flex: none; width: 320px; display: flex; flex-direction: column;
+  background: var(--panel); border-left: 1px solid var(--line);
+}
+.side[hidden] { display: none; }                    /* oculto hasta que se pida */
+.side-head { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--muted); } /* título del panel */
+#text { flex: 1; margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; user-select: text; } /* el texto, seleccionable */
+body.fs .bar { display: none; }                     /* en pantalla completa se oculta la barra (Esc para salir) */
+</style>
+</head>
+<body>
+<header class="bar">                                    <!-- barra superior -->
+  <div class="status"><i class="dot" id="dot" data-state="connecting"></i><span id="statusText">Conectando…</span></div> <!-- estado de conexión -->
+  <div class="meta" id="meta"></div>                <!-- resolución, hora y lote de la imagen actual -->
+  <div class="spacer"></div>                        <!-- separador flexible -->
+  <div class="tools">                               <!-- botones -->
+    <span class="zoom" id="zoom">100%</span>        <!-- zoom actual -->
+    <button id="btnZoomOut" title="Alejar (-)">−</button>   <!-- alejar -->
+    <button id="btnZoomIn" title="Acercar (+)">+</button>   <!-- acercar -->
+    <button id="btnFit" title="Ajustar a la ventana (F)">Ajustar</button> <!-- ajustar a ventana -->
+    <button id="btnActual" title="Tamaño real (1)">1:1</button>           <!-- tamaño real -->
+    <button id="btnText" title="Mostrar u ocultar el texto (T)" aria-pressed="false" disabled>Texto</button> <!-- panel de texto -->
+    <button id="btnFs" title="Pantalla completa (Esc para salir)">Pantalla completa</button> <!-- fullscreen -->
+  </div>
+</header>
+<main class="body">                                     <!-- zona principal -->
+  <section class="stage" id="stage">                <!-- visor -->
+    <img id="img" alt="Imagen recibida por Watch Point" draggable="false" hidden> <!-- la imagen -->
+    <p class="empty" id="empty">Todavía no llegó ninguna imagen. Activa monitor_preview en un nodo Watch Point y ejecuta el workflow.</p> <!-- estado vacío -->
+  </section>
+  <aside class="side" id="side" hidden>             <!-- panel lateral -->
+    <div class="side-head">Texto del nodo</div>     <!-- título -->
+    <pre id="text"></pre>                           <!-- contenido de opt_signal_text -->
+  </aside>
+</main>
+<script>
+(() => {
+  'use strict';                                                       // modo estricto: atrapa errores comunes
+  const $ = (id) => document.getElementById(id);                      // atajo para buscar elementos por id
+  const stage = $('stage'), img = $('img'), empty = $('empty');       // visor, imagen y mensaje vacío
+  const dot = $('dot'), statusText = $('statusText'), meta = $('meta'); // estado de conexión y metadatos
+  const zoomLabel = $('zoom'), side = $('side'), textBox = $('text'); // porcentaje, panel y texto
+  const btnText = $('btnText');                                       // botón del panel de texto
+
+  // Estado de la vista: tamaño real de la imagen, zoom, posición y modo ('fit' = ajustada, 'free' = manual)
+  const st = { natW: 0, natH: 0, scale: 1, x: 0, y: 0, mode: 'fit', latestId: null };
+  let loadToken = 0;                                                  // numera las cargas para ignorar las que llegan tarde
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));         // limita un número entre un mínimo y un máximo
+
+  function apply() {                                                  // pinta la imagen con el zoom y posición actuales
+    img.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.scale})`; // mueve y escala
+    img.style.imageRendering = st.scale >= 2 ? 'pixelated' : 'auto';  // al ampliar mucho se ven los píxeles nítidos
+    zoomLabel.textContent = Math.round(st.scale * 100) + '%';         // actualiza el porcentaje
+  }
+
+  function fit() {                                                    // ajusta la imagen completa dentro del visor
+    if (!st.natW) return;                                             // si no hay imagen, no hay nada que ajustar
+    const r = stage.getBoundingClientRect();                          // tamaño actual del visor
+    const s = Math.min(r.width / st.natW, r.height / st.natH);        // escala que hace caber ancho y alto
+    st.scale = s;                                                     // se guarda la escala
+    st.x = (r.width - st.natW * s) / 2;                               // se centra horizontalmente
+    st.y = (r.height - st.natH * s) / 2;                              // se centra verticalmente
+    st.mode = 'fit';                                                  // modo ajustado
+    apply();                                                          // se pinta
+  }
+
+  function actualSize() {                                             // tamaño real (1 píxel de imagen = 1 píxel de pantalla)
+    if (!st.natW) return;                                             // sin imagen no hay nada que hacer
+    const r = stage.getBoundingClientRect();                          // tamaño del visor
+    st.scale = 1;                                                     // escala 100%
+    st.x = (r.width - st.natW) / 2;                                   // centrada en horizontal
+    st.y = (r.height - st.natH) / 2;                                  // centrada en vertical
+    st.mode = 'free';                                                 // modo manual
+    apply();                                                          // se pinta
+  }
+
+  function zoomAt(factor, cx, cy) {                                   // acerca o aleja alrededor de un punto del visor
+    if (!st.natW) return;                                             // sin imagen no hay zoom
+    const ns = clamp(st.scale * factor, 0.05, 32);                    // nueva escala dentro de límites
+    const k = ns / st.scale;                                          // cuánto cambió realmente
+    st.x = cx - (cx - st.x) * k;                                      // la posición se corrige para que el punto no se mueva
+    st.y = cy - (cy - st.y) * k;                                      // igual en vertical
+    st.scale = ns;                                                    // se guarda la nueva escala
+    st.mode = 'free';                                                 // modo manual
+    apply();                                                          // se pinta
+  }
+
+  const zoomCenter = (f) => {                                         // zoom alrededor del centro del visor
+    const r = stage.getBoundingClientRect();                          // tamaño del visor
+    zoomAt(f, r.width / 2, r.height / 2);                             // acerca o aleja al centro
+  };
+
+  stage.addEventListener('wheel', (e) => {                            // rueda del mouse = zoom en el cursor
+    e.preventDefault();                                               // evita que la página se desplace
+    const r = stage.getBoundingClientRect();                          // posición del visor en pantalla
+    zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); // zoom suave según la rueda
+  }, { passive: false });                                             // necesario para poder usar preventDefault
+
+  let drag = null;                                                    // datos del arrastre en curso (o null)
+  stage.addEventListener('pointerdown', (e) => {                      // empieza el arrastre
+    if (!st.natW || e.button !== 0) return;                           // solo con imagen y clic izquierdo
+    drag = { x: e.clientX, y: e.clientY };                            // se recuerda dónde empezó
+    stage.setPointerCapture(e.pointerId);                             // sigue el mouse aunque salga del visor
+    stage.classList.add('dragging');                                  // cursor de mano cerrada
+  });
+  stage.addEventListener('pointermove', (e) => {                      // mientras se arrastra
+    if (!drag) return;                                                // si no hay arrastre, nada
+    st.x += e.clientX - drag.x;                                       // se mueve en horizontal lo que avanzó el mouse
+    st.y += e.clientY - drag.y;                                       // y en vertical
+    drag = { x: e.clientX, y: e.clientY };                            // nuevo punto de referencia
+    st.mode = 'free';                                                 // modo manual
+    apply();                                                          // se pinta
+  });
+  const endDrag = () => { drag = null; stage.classList.remove('dragging'); }; // termina el arrastre
+  stage.addEventListener('pointerup', endDrag);                       // al soltar el botón
+  stage.addEventListener('pointercancel', endDrag);                   // si el navegador cancela el gesto
+  stage.addEventListener('dblclick', () => {                          // doble clic alterna entre ajustar y tamaño real
+    if (st.mode === 'fit') actualSize(); else fit();                  // si está ajustada pasa a 1:1, y viceversa
+  });
+
+  new ResizeObserver(() => { if (st.mode === 'fit') fit(); }).observe(stage); // si cambia el tamaño de la ventana y está ajustada, se reajusta
+
+  $('btnFit').onclick = fit;                                          // botón Ajustar
+  $('btnActual').onclick = actualSize;                                // botón 1:1
+  $('btnZoomIn').onclick = () => zoomCenter(1.25);                    // botón +
+  $('btnZoomOut').onclick = () => zoomCenter(0.8);                    // botón −
+
+  function toggleText() {                                             // muestra u oculta el panel de texto
+    if (btnText.disabled) return;                                     // sin texto no se abre
+    const open = side.hidden;                                         // si estaba oculto, ahora se abre
+    side.hidden = !open;                                              // alterna
+    btnText.setAttribute('aria-pressed', String(open));               // marca el botón como activo o no
+  }
+  btnText.onclick = toggleText;                                       // botón Texto
+
+  $('btnFs').onclick = () => {                                        // pantalla completa
+    if (document.fullscreenElement) document.exitFullscreen();        // si ya está, se sale
+    else document.documentElement.requestFullscreen().catch(() => {}); // si no, se entra (si el navegador lo niega, se ignora)
+  };
+  document.addEventListener('fullscreenchange', () => {               // al entrar o salir de pantalla completa
+    document.body.classList.toggle('fs', !!document.fullscreenElement); // oculta la barra mientras dura
+  });
+
+  document.addEventListener('keydown', (e) => {                       // atajos de teclado
+    if (e.ctrlKey || e.metaKey || e.altKey) return;                   // no se pisan atajos del navegador
+    const k = e.key.toLowerCase();                                    // tecla en minúscula
+    if (k === 'f') fit();                                             // F = ajustar
+    else if (k === '1') actualSize();                                 // 1 = tamaño real
+    else if (k === '+' || k === '=') zoomCenter(1.25);                // + = acercar
+    else if (k === '-') zoomCenter(0.8);                              // - = alejar
+    else if (k === 't') toggleText();                                 // T = panel de texto
+  });
+
+  function setStatus(state) {                                         // actualiza el indicador de conexión
+    dot.dataset.state = state;                                        // color del punto
+    statusText.textContent = { open: 'Conectado', connecting: 'Conectando…', closed: 'Sin conexión, reintentando' }[state]; // texto
+  }
+
+  function setMeta(parts, error) {                                    // escribe los metadatos en la barra
+    meta.replaceChildren();                                           // se borra lo anterior
+    parts.forEach((p) => {                                            // por cada dato...
+      const s = document.createElement('span');                       // ...un span
+      s.textContent = p;                                              // con su texto (textContent evita inyección de HTML)
+      if (error) s.className = 'err';                                 // en rojo si es un error
+      meta.appendChild(s);                                            // se agrega a la barra
+    });
+  }
+
+  function showEvent(ev) {                                            // muestra la imagen de un evento
+    if (!ev || !ev.images || !ev.images.length) return;               // si no trae imágenes, nada
+    if (ev.id === st.latestId) return;                                // si ya se está mostrando, no se reinicia la vista
+    const f = ev.images[0];                                           // se muestra la primera imagen del lote
+    const url = new URL('/view', location.origin);                    // ruta nativa de ComfyUI para servir archivos
+    url.search = new URLSearchParams({ filename: f.filename, type: f.type || 'temp', subfolder: f.subfolder || '' }).toString(); // parámetros del archivo
+    const token = ++loadToken;                                        // número de esta carga
+    const probe = new Image();                                        // imagen auxiliar para precargar sin parpadeos
+    probe.onload = () => {                                            // cuando ya cargó...
+      if (token !== loadToken) return;                                // ...y no llegó otra más nueva mientras tanto
+      st.latestId = ev.id;                                            // se recuerda cuál se muestra
+      st.natW = probe.naturalWidth;                                   // ancho real
+      st.natH = probe.naturalHeight;                                  // alto real
+      img.src = url.toString();                                       // se pone en el visor
+      img.style.width = st.natW + 'px';                               // tamaño real en CSS
+      img.style.height = st.natH + 'px';                              // tamaño real en CSS
+      img.hidden = false;                                             // se muestra
+      empty.hidden = true;                                            // se oculta el mensaje vacío
+      if (st.mode === 'fit') fit(); else apply();                     // si estaba ajustada se reajusta; si no, se respeta el zoom manual
+      const t = new Date(ev.ts).toLocaleTimeString('es-MX', { hour12: false }); // hora de recepción
+      const parts = [`${ev.width}×${ev.height}`, t];                  // resolución y hora
+      if (ev.count > 1) parts.push(`lote de ${ev.count} (se muestra la primera)`); // aviso si es un lote
+      if (ev.node_id) parts.push(`nodo ${ev.node_id}`);               // nodo emisor
+      setMeta(parts, false);                                          // se escriben en la barra
+      textBox.textContent = ev.text || '';                            // texto del panel lateral
+      btnText.disabled = !ev.text;                                    // el botón solo sirve si hay texto
+      if (!ev.text && !side.hidden) toggleText();                     // si ya no hay texto, se cierra el panel
+    };
+    probe.onerror = () => {                                           // si el archivo no se pudo cargar
+      if (token === loadToken) setMeta(['No pude cargar la imagen (¿ComfyUI borró el archivo temporal?)'], true); // aviso en la barra
+    };
+    probe.src = url.toString();                                       // empieza la carga
+  }
+
+  let ws = null, retry = 0, pingTimer = null, lastRx = 0;             // conexión, reintentos, temporizador de ping y hora del último mensaje recibido
+  function connect() {                                                // abre el WebSocket con el servidor
+    setStatus('connecting');                                          // estado: conectando
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';    // seguro si la página es https
+    ws = new WebSocket(`${proto}//${location.host}/gmorks/watchpoint/ws`); // misma dirección que ComfyUI
+    ws.onopen = () => {                                               // conectado
+      retry = 0; lastRx = Date.now(); setStatus('open');              // se reinicia el contador de reintentos y el reloj
+      clearInterval(pingTimer);                                       // por si quedaba un temporizador viejo
+      pingTimer = setInterval(() => {                                 // cada 15 s se comprueba que la conexión siga viva
+        if (Date.now() - lastRx > 35000) { try { ws.close(); } catch {} return; } // si el servidor no dijo nada en 35 s, se da por muerta y se reconecta
+        try { ws.send(JSON.stringify({ type: 'ping' })); } catch {}   // si no, se manda un ping (el servidor responde pong)
+      }, 15000);                                                      // intervalo de 15 s
+    };
+    ws.onmessage = (e) => {                                           // llegó un mensaje del servidor
+      lastRx = Date.now();                                            // la conexión está viva
+      let m;                                                          // mensaje ya interpretado
+      try { m = JSON.parse(e.data); } catch { return; }               // si no es JSON válido, se ignora
+      if (m.v && m.v !== 1) { setMeta(['Versión distinta del servidor: recarga la página'], true); return; } // protocolo incompatible
+      if (m.type === 'connected') showEvent(m.latest);                // al conectar: muestra la última imagen conocida
+      else if (m.type === 'image_received') showEvent(m.event);       // imagen nueva
+      else if (m.type === 'node_error') setMeta([m.message || 'Error en Watch Point'], true); // el nodo avisa de un problema
+    };
+    ws.onerror = () => { try { ws.close(); } catch {} };              // ante un error se cierra para que entre el reintento
+    ws.onclose = () => {                                              // al cerrarse (por lo que sea)
+      clearInterval(pingTimer);                                       // se detiene el ping de esta conexión
+      setStatus('closed');                                            // estado: sin conexión
+      setTimeout(connect, Math.min(10000, 1000 * 2 ** retry++));      // reintenta con espera creciente, máximo 10 s
+    };
+  }
+
+  connect();                                                          // arranca la primera conexión
+})();
+</script>
+</body>
+</html>
