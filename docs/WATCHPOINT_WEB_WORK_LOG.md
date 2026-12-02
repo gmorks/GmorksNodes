@@ -23,8 +23,8 @@ problemas y resolución; tareas pendientes en la tabla final).
 | W0    | Inspección del código real + análisis + plan            | **Completada** |
 | W1    | Visor web mínimo (sin Tkinter para `monitor_preview`)    | **Completada** (verificada en ComfyUI real el 2026-12-01) |
 | W2    | Aislamiento y robustez (reconexión, verificación)        | **Completada** (verificada en ComfyUI real el 2026-12-01) |
-| W3    | Historial de imágenes                                    | **Implementada, pendiente de verificación por el usuario** |
-| W4    | Integración con Discord (envío manual desde el historial)| Pendiente      |
+| W3    | Historial de imágenes                                    | **Completada** (verificada en ComfyUI real el 2026-12-02) |
+| W4    | Integración con Discord (envío manual desde el historial)| **Implementada, pendiente de verificación por el usuario** |
 | W5    | Retiro de Tkinter (`windows.py`, `dialogs.py`)           | **Adelantada (Q4). Código listo; pendiente de que el usuario borre los archivos y verifique** |
 
 ---
@@ -159,7 +159,9 @@ problemas y resolución; tareas pendientes en la tabla final).
 
 ## Etapa W3 — Historial de imágenes
 
-**Fecha de finalización:** 2026-12-02 (implementación; verificación con ComfyUI real pendiente)
+**Fecha de finalización:** 2026-12-02
+**Verificación en ComfyUI real:** confirmada por el usuario (historial, navegación, selección, borrado, workflow recuperable desde el PNG).
+**Ajustes pedidos tras la verificación:** botón para minimizar la franja y renombrar "Seguir última" a "Más reciente" (hechos en W4).
 **Tipo:** medio riesgo (archivo nuevo `history.py`; cambia `node.py`, `web_bridge.py` y `viewer/index.html`; protocolo del WebSocket pasa a v2).
 
 ### Decisiones del usuario
@@ -193,7 +195,7 @@ problemas y resolución; tareas pendientes en la tabla final).
 - Plural sin acento ("imagenes") en la cabecera del historial: corregido.
 - Miniaturas WebP servidas como `application/octet-stream`: ahora el tipo se fija explícitamente.
 
-### Pendiente (requiere ComfyUI real)
+### Verificación en ComfyUI real (superada)
 1. Reiniciar ComfyUI y confirmar que la consola no muestra errores al arrancar y que `/gmorks/watchpoint/state` responde.
 2. Ejecutar un workflow con un lote de varias imágenes: todas aparecen en la franja con insignia `n/N`.
 3. Arrastrar un PNG del historial (clic derecho → guardar, o desde la carpeta de sesión) a ComfyUI: debe recuperar el workflow.
@@ -202,6 +204,67 @@ problemas y resolución; tareas pendientes en la tabla final).
 
 ### Archivos modificados / creados
 - Creado: `watchpoint/history.py`. Modificados: `watchpoint/web_bridge.py`, `watchpoint/node.py`, `watchpoint/viewer/index.html`, este log.
+
+---
+
+## Etapa W4 — Integración con Discord
+
+**Fecha de finalización:** 2026-12-02 (implementación; verificación con ComfyUI real pendiente)
+**Tipo:** medio riesgo (módulo nuevo `discord_send.py`; cambian `web_bridge.py`, `history.py` y `viewer/index.html`; `discord/` y `node.py` NO se tocan).
+
+### Requisitos del usuario
+- El workflow debe conservarse siempre (Discord se usa también como respaldo).
+- Si una imagen supera el límite de peso de Discord, el workflow debe poder enviarse adjunto.
+- Ajustes de W3: botón para minimizar la franja del historial y renombrar "Seguir última" a "Más reciente".
+
+### Hallazgos al revisar `discord/webhook.py` y `discord/send_to_discord.py`
+- El nodo existente ya adjunta un `*_workflow.json` cuando comprime a WebP, pero solo si la compresión funciona; si el WebP sigue siendo demasiado grande o falla, el envío completo falla y **el workflow no se manda**.
+- `DiscordSender` guarda estado compartido (`image_queue`, `last_status`), no devuelve resultados por imagen y escribe la imagen comprimida junto al original: no es seguro usarlo desde un hilo en segundo plano ni sirve para informar el resultado por imagen en el visor. **Desviación del plan (§1.2: "reutilizar tal cual")**: W4 reutiliza la configuración (`discord/config.ini`, mismas claves) y el criterio (WebP + `workflow.json`), pero con un módulo nuevo; `discord/` queda intacto y el nodo Preview Image (Discord) sigue igual.
+- Los comentarios de `config.example` hablan de "25 MB" (límite viejo de usuarios). Para **webhooks** el límite depende del servidor (8 MB base; más con boosts) y no sigue el de las cuentas de usuario (Discord subió el de usuarios a 20 MB en agosto de 2026). No se pudo confirmar con documentación oficial de Discord (solo fuentes de terceros y reportes en GitHub). Por eso el diseño no depende de un número fijo: usa `max_file_size_mb` de tu config y aprende de las respuestas 413.
+- **Seguridad (preexistente, sin corregir):** `discord/webhook.py` imprime en consola `str(e)` de errores de red, y `requests` incluye la URL completa (con el token del webhook) en esos mensajes. Solo va a la consola local, pero conviene no pegar esos logs en público. En W4 todo mensaje se limpia antes de registrarse o enviarse al navegador.
+- Posible fallo de compatibilidad (preexistente): `webhook.py` considera éxito solo `status_code == 200`; W4 acepta cualquier 2xx y usa `?wait=true`.
+
+### Decisiones tomadas (el usuario autorizó continuar sin más preguntas; revisables)
+- **Config compartida:** se lee `discord/config.ini` en cada envío (editarlo no requiere reiniciar). El webhook nunca llega al navegador: el visor solo manda ids y recibe `configured: true/false` + el motivo si falta algo.
+- **Qué se envía:** la selección; si no hay selección, la imagen que se está viendo. Un mensaje por imagen (resultado claro por imagen), en segundo plano, una a la vez, con pausa de 0,8 s y respeto a 429.
+- **Escalera de envío** (baja un escalón solo si no cabe o Discord responde 413; cada subida rechazada reduce el presupuesto para los siguientes escalones):
+  1. PNG original (workflow incrustado).
+  2. WebP (calidad de config, 60, 40) + `*_workflow.json` adjunto.
+  3. WebP reducido (75 %, 50 %, 35 %) + `*_workflow.json` adjunto.
+  4. Solo el `*_workflow.json` con un aviso en el mensaje (último recurso: el respaldo no se pierde).
+- El workflow adjunto es el mismo texto incrustado en el PNG (verificado byte por byte). Si el PNG no tiene workflow (ComfyUI con `--disable-metadata`) se adjunta el `prompt`; si tampoco hay, se informa.
+- `enable_compression = false` se respeta: se intenta el original aunque pase del límite; si Discord lo rechaza, se envía solo el workflow (nunca WebP).
+- **Protección contra reenvíos accidentales:** confirmación si se envían varias, o si alguna ya se envió antes; tras un envío correcto, esas imágenes salen de la selección (quedan solo las fallidas, para reintentar).
+- Cada imagen muestra una marca (✓ enviada / ! error) con el detalle al pasar el mouse; se conserva al recargar y se ve en todas las pestañas.
+- Rutas nuevas: `GET /discord/status`, `POST /discord/send` (exige cabecera `X-Watchpoint: 1` y mismo origen). Mensajes WS nuevos: `discord_progress`, `discord_done`.
+- Errores recuperables (red, 5xx, 429) se reintentan hasta 3 veces; 400/401/403/404 no se reintentan (se explica el motivo).
+
+### Resultados / verificación (simulada, con un Discord falso programable)
+- Imagen chica: PNG original, 1 petición, workflow incrustado.
+- Imagen de 3,5 MB con límite de 1 MB: WebP de 0,8 MB + workflow adjunto, idéntico al incrustado.
+- Config 8 MB pero servidor real de 1 MB: 2 peticiones (aprende del 413), ninguna repite un tamaño rechazado.
+- Imagen de 19,4 MB con límite 0,1 MB: solo workflow (1 petición, sin subidas inútiles), con aviso en el mensaje.
+- 429 (espera y reintenta), 500 dos veces (reintenta), 404 (sin reintentos), servidor caído: el token nunca aparece en mensajes, logs ni pantalla.
+- Compresión desactivada; sin workflow y sin cabida; webhook vacío o de otro sitio; ids inexistentes o maliciosos: errores claros, sin peticiones a Discord.
+- Navegador real (Chromium): botón deshabilitado sin webhook (con el motivo), enviar la actual, enviar varias con confirmación, aviso de ajustes, error 404, marcas, confirmación de reenvío y cancelación sin peticiones, segunda pestaña recibe avisos y marcas, minimizar/expandir (se recuerda al recargar), 0 errores JS.
+- Seguridad: enviar sin cabecera 403, origen ajeno 403, JSON inválido 400, lista vacía 400, ids con `../` sin efecto.
+- Regresión de W2 (estrés del WebSocket) y W3 (historial y navegador): sin cambios de comportamiento.
+
+### Problemas encontrados y resolución
+- Con `enable_compression = false` mi primer código descartaba el original antes de intentarlo (contradecía su propio comentario): se agregó `force`.
+- La selección se quedaba tras enviar (un segundo clic reenviaba): ahora se limpia y se pide confirmación si ya se envió.
+- La cabecera del historial partía los botones en dos líneas y cortaba el aviso: botones sin salto de línea, la cabecera pasa a otra fila si no cabe y el aviso es más corto.
+
+### Pendiente (requiere ComfyUI real y tu webhook)
+1. Copiar `discord_send.py` y reemplazar `history.py`, `web_bridge.py` y `viewer/index.html`; reiniciar ComfyUI.
+2. Con `discord/config.ini` configurado, abrir el visor: "Enviar a Discord" habilitado. Sin webhook: deshabilitado con el motivo al pasar el mouse.
+3. Enviar una imagen normal: llega como PNG; arrastrarla desde Discord a ComfyUI recupera el workflow.
+4. Bajar temporalmente `max_file_size_mb` (p. ej. a 1) y enviar una imagen pesada: debe llegar como WebP con el `*_workflow.json` adjunto (cargar ese JSON en ComfyUI debe recuperar el workflow). Restaurar el valor.
+5. Enviar con una selección de varias imágenes y confirmar el aviso de progreso y las marcas ✓.
+6. Confirmar en la consola de ComfyUI que ningún mensaje muestra la URL del webhook.
+
+### Archivos modificados / creados
+- Creado: `watchpoint/discord_send.py`. Modificados: `watchpoint/web_bridge.py`, `watchpoint/history.py`, `watchpoint/viewer/index.html`, este log. Sin tocar: `discord/*`, `node.py`.
 
 ---
 
@@ -215,8 +278,8 @@ problemas y resolución; tareas pendientes en la tabla final).
 | Q4 | Decidir con el usuario: ¿cuándo retirar Tkinter (`monitor_preview`)? | W5 | Baja | **Resuelta:** Tkinter se retira al confirmar W1/W2 (ComfyUI de prueba limpio, sin workflows de trabajo en riesgo) |
 | T1 | Implementar visor web mínimo (ruta HTTP de la página + WebSocket de eventos) | W1 | Alta | Hecho (falta verificar con ComfyUI real) |
 | T2 | Verificación de no bloqueo (cerrar navegador no afecta al workflow) | W2 | Alta | Hecho (verificado en ComfyUI real) |
-| T3 | Historial en `data/watchpoint_history/` con límites configurables | W3 | Media | Hecho (falta verificar en ComfyUI real) |
-| T4 | Reutilizar `DiscordSender` desde Watch Point (envío manual) | W4 | Media | Pendiente |
+| T3 | Historial en `data/watchpoint_history/` con límites configurables | W3 | Media | Hecho (verificado en ComfyUI real) |
+| T4 | Envío manual a Discord desde el historial | W4 | Media | Hecho (falta verificar en ComfyUI real; ver entrada W4 sobre por qué no se reutilizó `DiscordSender`) |
 | T5 | Eliminar `windows.py`/`dialogs.py` tras paridad funcional acordada | W5 | Baja | Código listo; falta que el usuario borre los archivos (ver entrada W5) |
 
 **Intocables (no renombrar nunca):** `node_id = "WatchPoint"`, el nombre visible

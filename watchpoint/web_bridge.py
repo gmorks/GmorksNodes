@@ -22,11 +22,12 @@ from urllib.parse import urlparse  # para comparar el origen de la petición
 
 from aiohttp import WSMsgType, web  # servidor web que ya usa ComfyUI
 
+from . import discord_send  # envío manual a Discord (W4)
 from . import history  # historial de imágenes en disco (W3)
 from .logger import wp_logger  # log estructurado de Watch Point
 
 PREFIX = "/gmorks/watchpoint"  # todas las rutas del visor empiezan con esto
-PROTOCOL_VERSION = 2  # versión del protocolo de mensajes (W3 cambió el formato: 1 -> 2)
+PROTOCOL_VERSION = 2  # versión del protocolo de mensajes (W3 cambió el formato: 1 -> 2; W4 solo agrega mensajes nuevos)
 SEND_TIMEOUT = 2.0  # segundos máximos para enviarle UN mensaje a un navegador
 QUEUE_MAX = 256  # mensajes pendientes por pestaña (holgado para ráfagas); si se llena, esa pestaña se desconecta
 MAX_JSON_BODY = 64 * 1024  # tamaño máximo de una petición POST (64 KB)
@@ -59,6 +60,11 @@ def publish_history(added, removed):  # avisa que el historial cambió (la llama
         _post({"v": PROTOCOL_VERSION, "type": "history_changed", "added": added, "removed": removed})  # aviso a las pestañas
     except Exception as err:  # si algo falla...
         wp_logger.error(f"No pude anunciar el cambio de historial: {err}", COMPONENT)  # ...solo se anota en el log
+
+
+def _notify_discord(message):  # avisos de las tareas de Discord (se llaman desde su hilo en segundo plano)
+    message["v"] = PROTOCOL_VERSION  # versión del protocolo
+    _post(message)  # se reparte a las pestañas sin esperar
 
 
 def publish_error(message, node_id=None):  # avisa al visor de un problema del nodo (ej. no se pudo guardar la imagen)
@@ -194,6 +200,33 @@ async def delete_route(request):  # POST /gmorks/watchpoint/history/delete {"ids
     return web.json_response({"removed": removed})  # resultado
 
 
+async def discord_status_route(request):  # GET /gmorks/watchpoint/discord/status -> ¿hay webhook configurado? (nunca devuelve la URL)
+    denied = _origin_denied(request)  # protección de origen
+    if denied is not None:  # si no está permitido...
+        return denied  # ...se rechaza
+    return web.json_response(discord_send.status())  # estado público
+
+
+async def discord_send_route(request):  # POST /gmorks/watchpoint/discord/send {"ids": [...]} -> inicia el envío en segundo plano
+    denied = _write_denied(request)  # protecciones de escritura (enviar a Discord es irreversible)
+    if denied is not None:  # si no pasa...
+        return denied  # ...se rechaza
+    raw = await request.read()  # cuerpo de la petición
+    if len(raw) > MAX_JSON_BODY:  # si es demasiado grande...
+        return web.json_response({"error": "Petición demasiado grande."}, status=413)  # ...se rechaza
+    try:  # se interpreta
+        ids = json.loads(raw.decode("utf-8")).get("ids")  # lista de ids
+    except (UnicodeDecodeError, ValueError, AttributeError):  # si no es JSON válido...
+        return web.json_response({"error": "JSON no válido."}, status=400)  # ...error claro
+    if not isinstance(ids, list) or not ids or len(ids) > MAX_DELETE_IDS:  # debe ser una lista razonable...
+        return web.json_response({"error": "Lista de ids no válida."}, status=400)  # ...si no, error
+    try:  # se inicia el envío (vuelve de inmediato; el trabajo corre en otro hilo)
+        info = discord_send.start_send(ids, _notify_discord)  # resumen del envío
+    except discord_send.DiscordRequestError as err:  # configuración incompleta, nada que enviar, cola llena...
+        return web.json_response({"error": err.message}, status=err.status)  # ...mensaje claro
+    return web.json_response(info, status=202)  # 202 = aceptado, se está enviando
+
+
 # ---------------------------------------------------------------------------
 # WebSocket
 # ---------------------------------------------------------------------------
@@ -216,7 +249,7 @@ async def ws_route(request):  # GET /gmorks/watchpoint/ws -> WebSocket del visor
     _clients[ws] = queue  # esta pestaña ya recibe avisos
     writer = asyncio.ensure_future(_writer(ws, queue))  # su escritor propio
     try:  # se atiende a la pestaña
-        _enqueue(ws, {"v": PROTOCOL_VERSION, "type": "connected", "history": history.list_public()})  # bienvenida con todo el historial
+        _enqueue(ws, {"v": PROTOCOL_VERSION, "type": "connected", "history": history.list_public(), "discord": discord_send.status()})  # bienvenida con todo el historial y el estado de Discord
         async for msg in ws:  # por cada mensaje que llegue...
             if msg.type == WSMsgType.TEXT:  # si es texto...
                 _handle_client_message(ws, msg.data)  # ...se procesa
@@ -260,4 +293,6 @@ def register(routes):  # registra las rutas en el servidor de ComfyUI (se llama 
     routes.get(PREFIX + "/image")(image_route)  # imagen o miniatura
     routes.get(PREFIX + "/text")(text_route)  # texto de una imagen
     routes.post(PREFIX + "/history/delete")(delete_route)  # borrar imágenes
+    routes.get(PREFIX + "/discord/status")(discord_status_route)  # ¿Discord configurado?
+    routes.post(PREFIX + "/discord/send")(discord_send_route)  # enviar imágenes a Discord
     routes.get(PREFIX + "/ws")(ws_route)  # WebSocket

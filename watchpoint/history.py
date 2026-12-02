@@ -221,6 +221,8 @@ def add_batch(images, node_id=None, text=None, prompt=None, extra_pnginfo=None):
                 "h": image.height,  # alto
                 "bytes": path.stat().st_size,  # peso en disco
                 "has_text": bool(shared_text),  # ¿tiene texto asociado?
+                "discord": "",  # resultado del envío a Discord: "", "sent" o "failed" (W4)
+                "discord_detail": "",  # explicación corta del resultado
                 "_text": shared_text,  # el texto (no sale en la lista; se pide aparte)
                 "_path": str(path),  # ruta interna (nunca sale al navegador)
                 "_thumb": None,  # miniatura (se genera cuando alguien la pide)
@@ -293,6 +295,16 @@ def delete(ids):  # borra imágenes por id; devuelve los ids que realmente se bo
             if isinstance(entry_id, str) and _drop(entry_id):  # ...solo si es texto y existe en el índice
                 removed.append(entry_id)  # se anota
     return removed  # lista de borrados
+
+
+def mark_discord(entry_id, state, detail=""):  # recuerda si una imagen se envió a Discord (para mostrarlo aunque se recargue la página)
+    with _lock:  # bloqueo
+        entry = _entries.get(entry_id) if isinstance(entry_id, str) else None  # búsqueda segura
+        if entry is None:  # si ya no existe...
+            return False  # ...nada que marcar
+        entry["discord"] = state if state in ("sent", "failed") else ""  # solo estados válidos
+        entry["discord_detail"] = str(detail)[:300]  # explicación recortada
+        return True  # marcada
 
 
 def info():  # datos para /state (depuración)
