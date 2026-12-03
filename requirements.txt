@@ -1,3 +1,7 @@
 Pillow>=11.0.0
 requests>=2.32.0
 numpy>=1.26.0
+
+# Ya vienen con ComfyUI (no hace falta instalarlas): aiohttp (rutas HTTP y WebSocket del
+# editor de personajes y del visor de Watch Point) y psutil (limpieza del historial de
+# Watch Point; opcional, tiene respaldo si falta).

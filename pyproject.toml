@@ -1,7 +1,9 @@
 # ---------------------------------------------------------------------------
 # GmorksNodes - Suite de nodos personalizados para ComfyUI (uso personal).
 #
-# v1.0.0: cierre del plan de refactor E0-E6 (ver docs/WORK_LOG.md y CHANGELOG.md).
+# v1.1.0: rework de Watch Point (de ventana Tkinter a visor web con historial y envío
+# a Discord; ver docs/WATCHPOINT_WEB_WORK_LOG.md y CHANGELOG.md).
+# v1.0.0: cierre del plan de refactor E0-E6 (ver docs/WORK_LOG.md).
 # Incluye metadatos mínimos, las dependencias de ejecución y la configuración
 # de la herramienta de pruebas (pytest).
 # ---------------------------------------------------------------------------
@@ -15,7 +17,7 @@ build-backend = "setuptools.build_meta"
 # ---------------------------------------------------------------------------
 [project]
 name = "gmorksnodes"
-version = "1.0.0"
+version = "1.1.0"
 description = "Suite unificada de nodos y widgets para ComfyUI: Character Library, Character LoRA, Watch Point, Smart List Cycler, Preview Image (Discord) y Prompt Cleaner."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,7 +31,8 @@ classifiers = [
     "Private :: Do Not Upload",            # marca el paquete como no publicable
 ]
 
-# Dependencias de ejecución (las mismas que requirements.txt).
+# Dependencias de ejecución (las mismas que requirements.txt). aiohttp y psutil, que usa
+# Watch Point, ya vienen con ComfyUI y no se listan aquí.
 dependencies = [
     "Pillow>=11.0.0",
     "requests>=2.32.0",
@@ -77,10 +80,13 @@ namespaces = false
 [tool.setuptools.package-data]
 "*" = [
     "web/*.js",
+    "viewer/*.html",    # visor web de Watch Point (watchpoint/viewer/index.html)
     "*.json",
-    "*.ini",
+    "*.example",        # plantillas de configuración (discord/config.example)
     "*.png",
 ]
+# Nota: ya NO se empaqueta "*.ini": discord/config.ini guarda el webhook (secreto) y vive
+# solo en tu máquina; el paquete lleva únicamente la plantilla config.example.
 
 # ---------------------------------------------------------------------------
 # pytest: herramienta de pruebas elegida para la suite
