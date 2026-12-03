@@ -24,8 +24,8 @@ problemas y resolución; tareas pendientes en la tabla final).
 | W1    | Visor web mínimo (sin Tkinter para `monitor_preview`)    | **Completada** (verificada en ComfyUI real el 2026-12-01) |
 | W2    | Aislamiento y robustez (reconexión, verificación)        | **Completada** (verificada en ComfyUI real el 2026-12-01) |
 | W3    | Historial de imágenes                                    | **Completada** (verificada en ComfyUI real el 2026-12-02) |
-| W4    | Integración con Discord (envío manual desde el historial)| **Implementada, pendiente de verificación por el usuario** |
-| W5    | Retiro de Tkinter (`windows.py`, `dialogs.py`)           | **Adelantada (Q4). Código listo; pendiente de que el usuario borre los archivos y verifique** |
+| W4    | Integración con Discord (envío manual desde el historial)| **Completada** (verificada en ComfyUI real con el webhook del usuario) |
+| W5    | Retiro de Tkinter (`windows.py`, `dialogs.py`)           | **Completada** (adelantada por Q4; archivos eliminados por el usuario y verificados en el repo el 2026-12-02) |
 
 ---
 
@@ -133,7 +133,7 @@ problemas y resolución; tareas pendientes en la tabla final).
 
 ## Etapa W5 — Retiro de Tkinter (adelantada por la decisión Q4)
 
-**Fecha de finalización:** 2026-12-01 (código listo; borrado de archivos y verificación pendientes del usuario)
+**Fecha de finalización:** 2026-12-02 (archivos eliminados por el usuario; revisión del repo en GitHub)
 **Tipo:** bajo riesgo (solo se eliminan archivos que ya nada importa desde W1; cambio de código: un docstring en `node.py`).
 
 ### Análisis previo al borrado
@@ -145,12 +145,17 @@ problemas y resolución; tareas pendientes en la tabla final).
 - `preview_monitor_icon.png` solo era el icono de la ventana Tkinter (`_apply_icon`). Se conserva por ahora (posible favicon del visor).
 - `web/watchpoint-floating.js` no se toca.
 
-### Archivos a eliminar (por el usuario)
+### Archivos eliminados (confirmado en el repo `gmorks/GmorksNodes`)
 - `watchpoint/windows.py`, `watchpoint/dialogs.py`, `watchpoint/settings.py`, `watchpoint/watchpoint_settings.json`.
+- Búsqueda en todo el repo (excluyendo CHANGELOG y docs históricos): no queda ninguna referencia en el código a `tkinter`, `windows`, `dialogs`, `settings`, `SettingsManager`, `WindowManager`, `screeninfo` ni `win32clipboard`. Solo el README las mencionaba y ya se actualizó (junto con el CHANGELOG).
+- `watchpoint/preview_monitor_icon.png` se conserva sin uso (decisión pendiente: usarlo como favicon del visor o borrarlo).
 
 ### Verificación (simulada)
 - Paquete `watchpoint` sin esos archivos, con el `logger.py` y el `__init__.py` reales: importa sin errores, registra `WatchPoint` / `👁️ Watch Point`, `watch()` funciona, `cleanup_all_watchpoints()` funciona; `tkinter`, `screeninfo` y `win32clipboard` no se cargan. Búsqueda en los `.py` restantes: sin referencias a `windows`, `dialogs`, `settings`, `WindowManager`, `SettingsManager` ni `tkinter`.
-- **Pendiente (ComfyUI real):** arrancar sin errores de import, correr un workflow con Watch Point y confirmar el visor.
+- Verificación de carga real: el repo sin esos archivos ya contenía W3, que el usuario verificó en ComfyUI real (el nodo carga y el visor funciona); se confirmó en conjunto con W4 (carga real, sin los archivos de Tkinter).
+
+### Funciones sin equivalente en el visor (hueco reconocido)
+El plan (`WATCHPOINT_WEB_REFACTOR_PLAN.md` §2) asignaba al visor "Guardar como PNG/JPEG" (botón Descargar) y "Copiar al portapapeles" (`navigator.clipboard`); **no se implementaron**. Hoy se cubren con el clic derecho del navegador ("Guardar imagen como…" / "Copiar imagen"; PNG con workflow, sin opción JPEG ni calidad configurable). Tampoco hay equivalentes de: tamaños de ventana fijos / mitad / cuarto, inicio en pantalla completa, cierre protegido (descartados: no aplican a una pestaña; el multi-monitor se resuelve arrastrando la pestaña, decisión Q2).
 
 ### Archivos modificados
 - `watchpoint/node.py` (docstring), este log.
@@ -209,7 +214,8 @@ problemas y resolución; tareas pendientes en la tabla final).
 
 ## Etapa W4 — Integración con Discord
 
-**Fecha de finalización:** 2026-12-02 (implementación; verificación con ComfyUI real pendiente)
+**Fecha de finalización:** 2026-12-02
+**Verificación en ComfyUI real:** el usuario confirmó que el envío a Discord funciona correctamente con su webhook real (no se detalló prueba por prueba del checklist de abajo).
 **Tipo:** medio riesgo (módulo nuevo `discord_send.py`; cambian `web_bridge.py`, `history.py` y `viewer/index.html`; `discord/` y `node.py` NO se tocan).
 
 ### Requisitos del usuario
@@ -255,7 +261,7 @@ problemas y resolución; tareas pendientes en la tabla final).
 - La selección se quedaba tras enviar (un segundo clic reenviaba): ahora se limpia y se pide confirmación si ya se envió.
 - La cabecera del historial partía los botones en dos líneas y cortaba el aviso: botones sin salto de línea, la cabecera pasa a otra fila si no cabe y el aviso es más corto.
 
-### Pendiente (requiere ComfyUI real y tu webhook)
+### Checklist de verificación en ComfyUI real con webhook real (superada en conjunto)
 1. Copiar `discord_send.py` y reemplazar `history.py`, `web_bridge.py` y `viewer/index.html`; reiniciar ComfyUI.
 2. Con `discord/config.ini` configurado, abrir el visor: "Enviar a Discord" habilitado. Sin webhook: deshabilitado con el motivo al pasar el mouse.
 3. Enviar una imagen normal: llega como PNG; arrastrarla desde Discord a ComfyUI recupera el workflow.
@@ -265,6 +271,24 @@ problemas y resolución; tareas pendientes en la tabla final).
 
 ### Archivos modificados / creados
 - Creado: `watchpoint/discord_send.py`. Modificados: `watchpoint/web_bridge.py`, `watchpoint/history.py`, `watchpoint/viewer/index.html`, este log. Sin tocar: `discord/*`, `node.py`.
+
+---
+
+## Cierre del rework (2026-12-02) — versión 1.1.0
+
+Etapas W0–W5 completadas. La suite sube a **1.1.0** (`pyproject.toml`, `CHANGELOG.md`; el
+README y `requirements.txt` quedaron al día; no hacen falta paquetes nuevos: `aiohttp` y
+`psutil` vienen con ComfyUI).
+
+### Pendiente (no bloquea el cierre)
+- **Decisión abierta:** agregar botones **Copiar** y **Descargar** al visor (hoy se usa el clic derecho del navegador) y usar `preview_monitor_icon.png` como favicon de la pestaña, o dejarlo así y borrar el icono.
+
+### Observación sobre el empaquetado (preexistente, sin cambios)
+`pyproject.toml` declara recursos web (`web/*.js`), pero `web/` no es un paquete de Python, así
+que un paquete construido con `pip wheel` no incluye `web/*.js` ni el `__init__.py` raíz. No
+afecta a cómo se usa la suite (se copia la carpeta a `custom_nodes/`), pero un paquete construido
+no serviría como instalación de ComfyUI. En 1.1.0 solo se corrigió lo que sí es nuevo:
+`viewer/*.html` y `*.example` se empaquetan, y `*.ini` ya no (para que el webhook no viaje).
 
 ---
 
@@ -279,8 +303,8 @@ problemas y resolución; tareas pendientes en la tabla final).
 | T1 | Implementar visor web mínimo (ruta HTTP de la página + WebSocket de eventos) | W1 | Alta | Hecho (falta verificar con ComfyUI real) |
 | T2 | Verificación de no bloqueo (cerrar navegador no afecta al workflow) | W2 | Alta | Hecho (verificado en ComfyUI real) |
 | T3 | Historial en `data/watchpoint_history/` con límites configurables | W3 | Media | Hecho (verificado en ComfyUI real) |
-| T4 | Envío manual a Discord desde el historial | W4 | Media | Hecho (falta verificar en ComfyUI real; ver entrada W4 sobre por qué no se reutilizó `DiscordSender`) |
-| T5 | Eliminar `windows.py`/`dialogs.py` tras paridad funcional acordada | W5 | Baja | Código listo; falta que el usuario borre los archivos (ver entrada W5) |
+| T4 | Envío manual a Discord desde el historial | W4 | Media | Hecho (verificado con webhook real; ver entrada W4 sobre por qué no se reutilizó `DiscordSender`) |
+| T5 | Eliminar `windows.py`/`dialogs.py` tras paridad funcional acordada | W5 | Baja | Hecho (ver entrada W5; paridad parcial aceptada, ver "Funciones sin equivalente") |
 
 **Intocables (no renombrar nunca):** `node_id = "WatchPoint"`, el nombre visible
 `"👁️ Watch Point"` y las entradas actuales del nodo (ver §restricciones de

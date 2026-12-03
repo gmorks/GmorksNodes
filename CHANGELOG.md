@@ -5,6 +5,80 @@
 > [`docs/WORK_LOG.md`](docs/WORK_LOG.md). Para el plan por etapas, ver
 > [`docs/REFACTOR_PLAN.md`](docs/REFACTOR_PLAN.md).
 
+## [1.1.0] — 2026-12-02
+
+Rework de **Watch Point**: la ventana de escritorio (Tkinter) se reemplaza por un visor
+web con historial y envío a Discord. Detalle completo, decisiones y verificaciones en
+[`docs/WATCHPOINT_WEB_WORK_LOG.md`](docs/WATCHPOINT_WEB_WORK_LOG.md).
+
+### Added
+
+- **Visor web de Watch Point** en `/gmorks/watchpoint/` (`watchpoint/web_bridge.py`,
+  `watchpoint/viewer/index.html`): zoom, mover, ajustar, 1:1, pantalla completa, panel de
+  texto (`opt_signal_text`), estado de conexión y reconexión automática. Corre dentro del
+  proceso de ComfyUI; cerrar la pestaña no afecta al workflow.
+- **Historial por sesión** (`watchpoint/history.py`): todas las imágenes de cada lote se
+  guardan en `data/watchpoint_history/` con el workflow incrustado en el PNG (respeta
+  `--disable-metadata`). Se borra al arrancar ComfyUI y tiene un tope de seguridad
+  (300 imágenes / 3 GB). Franja de miniaturas con selección múltiple, borrado,
+  navegación con ← / →, "Más reciente" y minimizar.
+- **Envío manual a Discord desde el historial** (`watchpoint/discord_send.py`): usa el
+  `discord/config.ini` existente; el webhook nunca llega al navegador. Si la imagen
+  supera `max_file_size_mb` baja un escalón (PNG → WebP + `workflow.json` → WebP reducido
+  + `workflow.json` → solo `workflow.json`), de modo que el workflow nunca se pierde.
+  Reintentos ante errores de red, 5xx y límite de frecuencia (429); marcas ✓ / ! por imagen.
+- Entradas ocultas del nodo `WatchPoint`: `unique_id`, `prompt` y `extra_pnginfo`
+  (ComfyUI las rellena solo; no cambian las entradas visibles).
+- `docs/WATCHPOINT_WEB_*.md` y `docs/WatchPoint_Web_Spec.md`: especificación, análisis,
+  plan y bitácora del rework.
+
+### Changed
+
+- **`monitor_preview`** ahora alimenta el visor web y el historial en lugar de abrir una
+  ventana de Tkinter. `floating_preview` (widget JS dentro del grafo) no cambia; recibe una
+  copia del PNG en la carpeta temporal de ComfyUI.
+- `WatchPoint.watch()` es tolerante a fallos: si no se puede guardar una imagen, se anota
+  en el log, se avisa en el visor y el workflow continúa sin alterar la imagen que pasa.
+- Los mensajes de error del envío a Discord se limpian para no mostrar nunca la URL
+  (ni el token) del webhook en el visor ni en los logs de Watch Point.
+- README: guía de Watch Point, estructura del proyecto, requisitos y configuración de
+  Discord actualizados.
+- `pyproject.toml`: versión `1.0.0` → `1.1.0`. El empaquetado incluye ahora
+  `viewer/*.html` y `*.example`, y **deja de incluir `*.ini`** para que `discord/config.ini`
+  (con el webhook) nunca viaje dentro de un paquete construido; solo `config.example`.
+- `requirements.txt`: sin paquetes nuevos (se documenta que `aiohttp` y `psutil` vienen
+  con ComfyUI).
+
+### Removed
+
+- Ventana de Tkinter de Watch Point: `watchpoint/windows.py`, `watchpoint/dialogs.py`,
+  `watchpoint/settings.py` y `watchpoint/watchpoint_settings.json`. Tkinter ya no es un
+  requisito, y `screeninfo` / `pywin32` (opcionales, nunca estuvieron en
+  `requirements.txt`) dejan de usarse.
+- Funciones de la ventana sin equivalente directo en el visor: selector de monitor y
+  fullscreen multi-monitor (ahora se arrastra la pestaña al monitor deseado), tamaños de
+  ventana fijos / mitad / cuarto, inicio en pantalla completa, cierre protegido, y los
+  botones de **guardar como PNG/JPEG** (con calidad configurable) y **copiar al
+  portapapeles**. Mientras tanto, el clic derecho del navegador sobre la imagen ofrece
+  "Guardar imagen como…" y "Copiar imagen" (PNG con workflow; sin opción JPEG).
+
+### Notes
+
+- **Verificación:** W1 a W4 se verificaron con carga real en ComfyUI (el envío a Discord,
+  con un webhook real). El retiro de Tkinter (W5) se revisó en el repo y se confirmó junto
+  con W4, ya sin los archivos de la ventana.
+- **Intocables, sin cambios:** `node_id = "WatchPoint"`, el nombre visible `👁️ Watch Point`
+  y las entradas visibles del nodo (`images`, `floating_preview`, `monitor_preview`,
+  `opt_signal_text`); los workflows guardados siguen cargando.
+- `docs/WATCHPOINT_WEB_*.md` se conservan como historial del rework.
+- Límite de archivos de los **webhooks** de Discord: no se pudo confirmar con documentación
+  oficial; depende del servidor (8 MB base según fuentes de terceros) y no sigue el límite
+  de las cuentas de usuario. El envío usa el `max_file_size_mb` configurado y aprende de
+  las respuestas 413.
+- Conocido (preexistente, `discord/webhook.py`): ante un fallo de red, `requests` incluye la
+  URL del webhook en el mensaje y el nodo Preview Image (Discord) lo imprime en la consola
+  local. No compartir esos logs.
+
 ## [1.0.0] — 2026-12-01
 
 Cierre del plan de unificación E0–E6: los 6 proyectos de nodos quedan integrados en un
