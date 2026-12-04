@@ -37,6 +37,7 @@ data/list_state.json
 
 # Files not yet ready to be uploaded
 beta/
+docs/
 
 # Temporal Backup files
 *.backup
