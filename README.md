@@ -256,20 +256,6 @@ Extensión de JavaScript (sin nodos). Agrega ajustes y un atajo de teclado
 
 ---
 
-## Scripts de la biblioteca de personajes
-
-Desde `character_library/`:
-
-```powershell
-# Importar personajes desde un CSV (no sobrescribe carpetas existentes)
-python migrate_csv.py --csv "C:\ruta\dablc_characters_v6.csv" --dry-run
-
-# Prueba de aceptación: compara el prompt del nodo contra la cadena reconstruida del CSV
-python check_against_csv.py --csv "C:\ruta\dablc_characters_v6.csv"
-```
-
----
-
 ## Desarrollo
 
 - Herramienta de pruebas: **pytest** (configurada en `pyproject.toml`).
@@ -280,16 +266,6 @@ python check_against_csv.py --csv "C:\ruta\dablc_characters_v6.csv"
   ```powershell
   pytest
   ```
-
-- Notas de trabajo y hoja de ruta de refactorización en [`docs/`](docs/):
-  - [`docs/ANALYSIS.md`](docs/ANALYSIS.md) — análisis del codebase por componente.
-  - [`docs/REFACTOR_PLAN.md`](docs/REFACTOR_PLAN.md) — plan de unificación arquitectónica.
-  - [`docs/WATCHPOINT_WEB_WORK_LOG.md`](docs/WATCHPOINT_WEB_WORK_LOG.md) — bitácora del rework
-    de Watch Point (de ventana Tkinter a visor web), con sus decisiones y verificaciones.
-    Relacionados: [`WatchPoint_Web_Spec.md`](docs/WatchPoint_Web_Spec.md),
-    [`WATCHPOINT_WEB_ANALYSIS.md`](docs/WATCHPOINT_WEB_ANALYSIS.md) y
-    [`WATCHPOINT_WEB_REFACTOR_PLAN.md`](docs/WATCHPOINT_WEB_REFACTOR_PLAN.md).
-
 ---
 
 ## Notas
