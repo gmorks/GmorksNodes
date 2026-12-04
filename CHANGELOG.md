@@ -5,6 +5,17 @@
 > [`docs/WORK_LOG.md`](docs/WORK_LOG.md). Para el plan por etapas, ver
 > [`docs/REFACTOR_PLAN.md`](docs/REFACTOR_PLAN.md).
 
+## [Unreleased]
+
+### Added
+
+- Botón **Open viewer** en el nodo Watch Point (`web/watchpoint_open_viewer.js`): abre el
+  visor web en otra pestaña, o lo trae al frente si ya está abierto. Usa la dirección base
+  de ComfyUI (no una fija), por lo que sigue funcionando con otro puerto, host o ruta. Es
+  solo de interfaz: no se guarda en el workflow (`serialize: false`, igual que
+  "Edit character" y "RESET STATE"), así que no cambia las entradas del nodo ni los valores
+  guardados de `floating_preview` y `monitor_preview`.
+
 ## [1.1.0] — 2026-12-02
 
 Rework de **Watch Point**: la ventana de escritorio (Tkinter) se reemplaza por un visor

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Watch Point</title>
+<link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%23a78bfa' stroke-width='4'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #0c0f14;
@@ -91,15 +92,17 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 #btnSend { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m21 3-7.2 18-3.9-7.9L2 9.2 21 3ZM10 13l5-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 #btnMin { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .body { flex: 1; display: flex; min-height: 0; }
-.stage { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background: radial-gradient(ellipse at 50% 45%, #121925 0%, var(--stage) 72%); }
+.stage { position: relative; flex: 1; min-width: 120px; overflow: hidden; cursor: grab; touch-action: none; background: radial-gradient(ellipse at 50% 45%, #121925 0%, var(--stage) 72%); }
 .stage.dragging { cursor: grabbing; }
 #img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none; filter: drop-shadow(0 16px 38px rgba(0,0,0,.28)); }
 .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 24px; text-align: center; color: var(--muted); max-width: 60ch; margin-inline: auto; }
 .empty[hidden] { display: none; }
-.side { flex: none; width: 340px; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); }
-.side[hidden] { display: none; }
-.side-head { padding: 13px 16px; border-bottom: 1px solid var(--line); color: var(--text); font-weight: 650; }
+.side { flex: none; width: min(340px, 45%); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border-left: 1px solid var(--line); transition: width .18s ease, visibility 0s; } /* ancho: 340 px como máximo y nunca más de 45% de la ventana */
+.side.closed { width: 0; border-left-width: 0; visibility: hidden; transition: width .18s ease, visibility 0s .18s; } /* cerrado: se anima el ancho y al final se oculta del todo */
+.side-head { flex: none; padding: 13px 16px; border-bottom: 1px solid var(--line); color: var(--text); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* título; no se rompe en paneles angostos */
 #text { flex: 1; margin: 0; padding: 16px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: #b8c3d3; font: inherit; user-select: text; }
+#text:empty::before { content: "Sin texto"; color: var(--muted-2); }  /* si la imagen no trae texto, el panel lo dice en vez de cerrarse */
+.side-info { flex: none; display: block; height: 36px; line-height: 35px; padding: 0 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; } /* bloque de info: alto fijo, texto chico y apagado (se lee como dato, no como botón) */
 .strip { flex: none; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -10px 30px rgba(0,0,0,.16); }
 .strip[hidden] { display: none; }
 .strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 54px; padding: 9px 16px; color: var(--muted); }
@@ -108,13 +111,21 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .notice[hidden] { display: none; }
 .notice.ok { color: var(--ok); }
 .notice.err { color: var(--bad); }
-.strip.min .thumbs { display: none; }
+.strip.min .thumbs-row { display: none; }
 .strip-actions { display: flex; align-items: center; gap: 6px; }
 .strip-actions button { width: 36px; height: 34px; }
 #btnSend { color: #d9ccff; background: var(--accent-soft); border-color: rgba(167,139,250,.28); }
 #btnSend:hover:not(:disabled) { background: rgba(167,139,250,.24); border-color: rgba(167,139,250,.55); }
-.thumbs { display: flex; gap: 10px; overflow-x: auto; padding: 2px 16px 15px; scrollbar-color: #46536a transparent; scrollbar-width: thin; }
-.thumb { position: relative; flex: none; width: 104px; height: 104px; padding: 0; background: #0b0f15; border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,.16); }
+/* Franja de miniaturas: [botón ←] [tira con scroll] [botón →] */
+.thumbs-row { display: flex; align-items: center; gap: 4px; padding: 0 10px 10px; }              /* fila de tres piezas */
+.thumbs { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; padding: 4px; scrollbar-width: none; } /* tira; sin barra de scroll visible */
+.thumbs::-webkit-scrollbar { display: none; }                                                    /* ocultar la barra en Chrome/Edge/Safari */
+.thumb-nav { flex: none; align-self: stretch; width: 28px; min-width: 28px; height: auto; padding: 0; font-size: 0; } /* botón alto y delgado, de la altura de la tira */
+.thumb-nav::before { content: ""; display: block; width: 16px; height: 16px; background: currentColor; opacity: .92; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; } /* ícono con máscara, igual que los demás botones */
+.thumb-nav.off { visibility: hidden; }                                                           /* si todas las miniaturas caben: se oculta pero conserva su espacio (evita que el layout oscile) */
+#thumbPrev { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m15 6-6 6 6 6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); } /* flecha ‹ */
+#thumbNext { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m9 6 6 6-6 6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); } /* flecha › */
+.thumb { position: relative; flex: none; width: 72px; height: 72px; padding: 0; background: #0b0f15; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; box-shadow: 0 3px 8px rgba(0,0,0,.16); } /* miniatura de 72 px (antes 104) */
 .thumb:hover:not(:disabled) { border-color: rgba(167,139,250,.7); background: #0b0f15; }
 .thumb img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .thumb.cur { border: 2px solid var(--cyan); }
@@ -124,7 +135,11 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .mark.failed { color: var(--bad); }
 .badge { position: absolute; right: 5px; bottom: 5px; padding: 2px 5px; border-radius: 5px; background: rgba(7,10,15,.82); color: var(--text); font-size: 10px; }
 body.fs .bar, body.fs .strip { display: none; }
+@media (min-width: 901px) {
+  .meta > .info { display: none; }                  /* en amplio, tamaño y peso viven en el sidebar; el header queda solo para errores */
+}
 @media (max-width: 900px) {
+  .side-info { display: none; }                     /* en angosto, tamaño y peso se ven en el header */
   .bar { gap: 8px; min-height: 52px; padding: 0 10px; }
   .status { min-width: 0; padding: 6px 8px; }
   .meta { gap: 4px; }
@@ -133,14 +148,13 @@ body.fs .bar, body.fs .strip { display: none; }
   .tools button { width: 32px; min-width: 32px; }
   .zoom { min-width: 40px; }
   .strip-head { padding: 8px 10px; }
-  .thumbs { padding-inline: 10px; }
+  .thumbs-row { padding-inline: 6px; }
 }
 @media (max-width: 620px) {
   .bar { flex-wrap: wrap; padding: 8px 10px; }
   .meta { order: 3; flex-basis: 100%; }
   .spacer { display: none; }
   .tools { margin-left: auto; }
-  .side { width: min(80vw, 300px); }
   .strip-head .count { flex-basis: 100%; }
   .notice { max-width: 100%; }
 }
@@ -157,7 +171,7 @@ body.fs .bar, body.fs .strip { display: none; }
     <button id="btnZoomIn" title="Acercar (+)" aria-label="Acercar"></button>
     <button id="btnFit" title="Ajustar a la ventana (F)" aria-label="Ajustar a la ventana"></button>
     <button id="btnActual" title="Tamaño real (1)" aria-label="Tamaño real"></button>
-    <button id="btnText" title="Mostrar u ocultar el texto (T)" aria-label="Mostrar texto" aria-pressed="false" disabled></button>
+    <button id="btnText" title="Mostrar u ocultar el texto (T)" aria-label="Mostrar texto" aria-pressed="false"></button>
     <button id="btnHist" title="Mostrar u ocultar el historial (H)" aria-label="Mostrar historial" aria-pressed="true"></button>
     <button id="btnFs" title="Pantalla completa (Esc para salir)" aria-label="Pantalla completa"></button>
   </div>
@@ -167,9 +181,10 @@ body.fs .bar, body.fs .strip { display: none; }
     <img id="img" alt="Imagen recibida por Watch Point" draggable="false" hidden> <!-- la imagen -->
     <p class="empty" id="empty">Todavía no llegó ninguna imagen. Activa monitor_preview en un nodo Watch Point y ejecuta el workflow.</p> <!-- estado vacío -->
   </section>
-  <aside class="side" id="side" hidden>             <!-- panel lateral -->
+  <aside class="side closed" id="side">             <!-- panel lateral (el JS lo abre o cierra) -->
     <div class="side-head">Texto del nodo</div>     <!-- título -->
     <pre id="text"></pre>                           <!-- contenido de opt_signal_text -->
+    <div class="side-info" id="sideInfo"></div>     <!-- tamaño y peso; el resto va en tooltip -->
   </aside>
 </main>
 <footer class="strip" id="strip">                   <!-- historial de la sesión -->
@@ -184,7 +199,11 @@ body.fs .bar, body.fs .strip { display: none; }
       <button id="btnMin" title="Minimizar o expandir las miniaturas" aria-label="Minimizar historial" aria-expanded="true"></button>
     </div>
   </div>
-  <div class="thumbs" id="thumbs"></div>            <!-- miniaturas, de la más vieja (izquierda) a la más nueva (derecha) -->
+  <div class="thumbs-row">                          <!-- fila: botón izquierdo, tira, botón derecho -->
+    <button class="thumb-nav off" id="thumbPrev" title="Desplazar a la izquierda" aria-label="Desplazar miniaturas a la izquierda"></button>
+    <div class="thumbs" id="thumbs"></div>          <!-- miniaturas, de la más vieja (izquierda) a la más nueva (derecha) -->
+    <button class="thumb-nav off" id="thumbNext" title="Desplazar a la derecha" aria-label="Desplazar miniaturas a la derecha"></button>
+  </div>
 </footer>
 <script>
 (() => {
@@ -195,10 +214,12 @@ body.fs .bar, body.fs .strip { display: none; }
   const stage = $('stage'), img = $('img'), empty = $('empty');       // visor, imagen y mensaje vacío
   const dot = $('dot'), statusText = $('statusText'), meta = $('meta'); // estado de conexión y metadatos
   const zoomLabel = $('zoom'), side = $('side'), textBox = $('text'); // porcentaje, panel y texto
+  const sideInfo = $('sideInfo');                                     // bloque de info (tamaño y peso) del panel
   const btnText = $('btnText'), strip = $('strip'), thumbs = $('thumbs'); // botón de texto, historial y su fila
   const btnFollow = $('btnFollow'), btnClear = $('btnClear'), btnDelete = $('btnDelete'); // botones del historial
   const countLabel = $('count'), btnHist = $('btnHist');             // conteo y botón para mostrar el historial
   const btnSend = $('btnSend'), btnMin = $('btnMin'), notice = $('notice'); // enviar a Discord, minimizar y avisos
+  const thumbPrev = $('thumbPrev'), thumbNext = $('thumbNext');       // botones ← → de la franja de miniaturas
 
   // Estado de la vista: tamaño real de la imagen, zoom, posición y modo ('fit' = ajustada, 'free' = manual)
   const st = { natW: 0, natH: 0, scale: 1, x: 0, y: 0, mode: 'fit' };
@@ -293,7 +314,17 @@ body.fs .bar, body.fs .strip { display: none; }
     if (st.mode === 'fit') actualSize(); else fit();                  // si está ajustada pasa a 1:1, y viceversa
   });
 
-  new ResizeObserver(() => { if (st.mode === 'fit') fit(); }).observe(stage); // si cambia el tamaño del visor y está ajustada, se reajusta
+  let lastW = 0, lastH = 0;                                           // tamaño anterior del visor
+  new ResizeObserver((entries) => {                                   // cada vez que el visor cambia de tamaño (ventana, panel de texto...)
+    const r = entries[0].contentRect;                                 // tamaño nuevo
+    if (st.mode === 'fit') fit();                                     // ajustada: se reajusta y la imagen se achica o crece con el visor
+    else if (st.natW && lastW) {                                      // zoom manual: se conservan escala y centro
+      st.x += (r.width - lastW) / 2;                                  // el punto que estaba al centro sigue al centro (horizontal)
+      st.y += (r.height - lastH) / 2;                                 // igual en vertical
+      apply();                                                        // se pinta
+    }
+    lastW = r.width; lastH = r.height;                                // se recuerda el tamaño para la próxima vez
+  }).observe(stage);                                                  // se vigila el visor
 
   $('btnFit').onclick = fit;                                          // botón Ajustar
   $('btnActual').onclick = actualSize;                                // botón 1:1
@@ -301,13 +332,19 @@ body.fs .bar, body.fs .strip { display: none; }
   $('btnZoomOut').onclick = () => zoomCenter(0.8);                    // botón −
 
   // ---------------------------------------------------------------- panel de texto y pantalla completa
-  function toggleText() {                                             // muestra u oculta el panel de texto
-    if (btnText.disabled) return;                                     // sin texto no se abre
-    const open = side.hidden;                                         // si estaba oculto, ahora se abre
-    side.hidden = !open;                                              // alterna
+  // Panel de texto: lo que el usuario eligió; si no ha elegido, depende del ancho (angosto = cerrado)
+  const narrowMq = window.matchMedia('(max-width: 900px)');           // modo angosto (mismo corte que el CSS)
+  let textChoice = null;                                              // null = aún no ha elegido; true/false = su elección (se recuerda entre imágenes)
+  const textWanted = () => textChoice !== null ? textChoice : !narrowMq.matches; // ¿debe estar abierto?
+  function renderText() {                                             // aplica el estado al panel y al botón
+    const open = textWanted();                                        // abierto o cerrado
+    side.classList.toggle('closed', !open);                           // la clase anima el ancho (el visor se achica o se agranda)
     btnText.setAttribute('aria-pressed', String(open));               // marca el botón como activo o no
   }
+  function toggleText() { textChoice = !textWanted(); renderText(); } // alterna y recuerda la elección
   btnText.onclick = toggleText;                                       // botón Texto
+  narrowMq.addEventListener('change', renderText);                    // si la ventana cruza el corte y no ha elegido, se ajusta sola
+  renderText();                                                       // estado inicial
 
   function toggleStrip() {                                            // muestra u oculta el historial
     strip.hidden = !strip.hidden;                                     // alterna
@@ -323,18 +360,34 @@ body.fs .bar, body.fs .strip { display: none; }
     document.body.classList.toggle('fs', !!document.fullscreenElement); // oculta barra e historial mientras dura
   });
 
+  // ---------------------------------------------------------------- favicon de la pestaña
+  const favLink = $('favicon');                                       // el <link rel="icon"> del <head>
+  const FAV_COLOR = '#a78bfa';                                        // color único (el estado lo marca la forma, no el color)
+  const favUrl = (inner) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${inner}</svg>`); // arma un SVG como data-URI
+  const FAV = {                                                       // los dos íconos
+    on: favUrl(`<circle cx="16" cy="16" r="14" fill="${FAV_COLOR}"/>`), // ● relleno = conectado
+    off: favUrl(`<circle cx="16" cy="16" r="12" fill="none" stroke="${FAV_COLOR}" stroke-width="4"/>`), // ○ anillo = sin conexión (radio exterior 14, igual que el relleno)
+  };
+  let favNow = '';                                                    // ícono puesto actualmente
+  function setFavicon(state) {                                        // cambia el ícono según el estado de conexión
+    const href = state === 'open' ? FAV.on : FAV.off;                 // solo "open" es relleno; "connecting" y "closed" son hueco (sin parpadeo al reintentar)
+    if (favLink && href !== favNow) { favLink.href = href; favNow = href; } // solo se toca si cambió
+  }
+
   // ---------------------------------------------------------------- mensajes de la barra
   function setStatus(state) {                                         // actualiza el indicador de conexión
     dot.dataset.state = state;                                        // color del punto
+    setFavicon(state);                                                // el favicon sigue al estado de conexión
     statusText.textContent = { open: 'Conectado', connecting: 'Conectando…', closed: 'Sin conexión, reintentando' }[state]; // texto
   }
 
   function setMeta(parts, error) {                                    // escribe los metadatos en la barra
     meta.replaceChildren();                                           // se borra lo anterior
+    meta.title = '';                                                  // se limpia el tooltip anterior
     parts.forEach((p) => {                                            // por cada dato...
       const s = document.createElement('span');                       // ...un span
       s.textContent = p;                                              // con su texto (textContent evita inyección de HTML)
-      if (error) s.className = 'err';                                 // en rojo si es un error
+      s.className = error ? 'err' : 'info';                           // rojo si es error; si no, "info" (el CSS la oculta en amplio)
       meta.appendChild(s);                                            // se agrega a la barra
     });
   }
@@ -345,6 +398,14 @@ body.fs .bar, body.fs .strip { display: none; }
     if (e.count > 1) parts.push(`imagen ${e.idx + 1} de ${e.count}`); // posición dentro del lote
     if (e.node_id) parts.push(`nodo ${e.node_id}`);                   // nodo emisor
     return parts;                                                     // lista de datos
+  }
+
+  function infoFor(e) { return [`${e.w}×${e.h}`, fmtBytes(e.bytes)]; } // lo que siempre se ve: medidas y peso
+  function detailFor(e) {                                             // el resto, para el tooltip
+    const d = [new Date(e.ts).toLocaleTimeString('es-MX', { hour12: false })]; // hora
+    if (e.count > 1) d.push(`imagen ${e.idx + 1} de ${e.count}`);     // posición dentro del lote
+    if (e.node_id) d.push(`nodo ${e.node_id}`);                       // nodo emisor
+    return d;                                                         // lista de datos
   }
 
   function showEntry(id) {                                            // muestra una imagen del historial en el visor
@@ -364,7 +425,10 @@ body.fs .bar, body.fs .strip { display: none; }
       img.hidden = false;                                             // se muestra
       empty.hidden = true;                                            // se oculta el mensaje vacío
       if (st.mode === 'fit') fit(); else apply();                     // si estaba ajustada se reajusta; si no, se respeta el zoom manual
-      setMeta(metaFor(e), false);                                     // datos de la imagen en la barra
+      setMeta(infoFor(e), false);                                     // tamaño y peso en el header (solo se ve en angosto)
+      meta.title = detailFor(e).join('  ·  ');                        // hora, lote y nodo en tooltip
+      sideInfo.textContent = infoFor(e).join('  ·  ');                // tamaño y peso en el panel (solo se ve en amplio)
+      sideInfo.title = detailFor(e).join('\n');                       // hora, lote y nodo en tooltip
     };
     probe.onerror = () => {                                           // si el archivo no se pudo cargar
       if (token === loadToken) setMeta(['No pude cargar la imagen (¿ya se borró del historial?)'], true); // aviso en la barra
@@ -374,10 +438,8 @@ body.fs .bar, body.fs .strip { display: none; }
   }
 
   async function loadText(e, token) {                                 // trae el texto (opt_signal_text) de una imagen
-    btnText.disabled = !e.has_text;                                   // el botón solo sirve si hay texto
     if (!e.has_text) {                                                // si no tiene texto...
       textBox.textContent = '';                                       // ...se limpia
-      if (!side.hidden) toggleText();                                 // ...y se cierra el panel
       return;                                                         // ...fin
     }
     try {                                                             // se intenta
@@ -397,9 +459,8 @@ body.fs .bar, body.fs .strip { display: none; }
     img.hidden = true;                                                // se oculta la imagen
     empty.hidden = false;                                             // se muestra el mensaje vacío
     setMeta([], false);                                               // barra sin datos
-    btnText.disabled = true;                                          // sin texto
+    sideInfo.textContent = ''; sideInfo.title = '';                   // bloque de info vacío
     textBox.textContent = '';                                         // panel vacío
-    if (!side.hidden) toggleText();                                   // se cierra el panel de texto
   }
 
   // ---------------------------------------------------------------- franja del historial
@@ -442,6 +503,7 @@ body.fs .bar, body.fs .strip { display: none; }
       return el;                                                      // lista
     });
     thumbs.replaceChildren(...ordered);                               // se ordenan (mover nodos no recarga las imágenes)
+    updateThumbNav();                                                 // los botones ← → se ajustan a la nueva cantidad de miniaturas
     const n = history.length, s = selected.size;                      // conteos
     countLabel.textContent = n ? `${plural(n, 'imagen', 'imágenes')} en esta sesión${s ? ` · ${plural(s, 'seleccionada', 'seleccionadas')}` : ''}` : 'Historial vacío'; // texto de la cabecera
     btnClear.disabled = !s;                                           // solo con selección
@@ -491,6 +553,26 @@ body.fs .bar, body.fs .strip { display: none; }
       // La lista se actualiza sola: el servidor avisa del cambio por el WebSocket a todas las pestañas.
     } catch (err) { setMeta(['No pude borrar: ' + err.message], true); } // aviso en la barra
   };
+
+  // ---------------------------------------------------------------- botones ← → de la franja
+  function updateThumbNav() {                                         // muestra, oculta o deshabilita los botones según el desplazamiento
+    const overflow = thumbs.scrollWidth > thumbs.clientWidth + 1;     // ¿hay miniaturas fuera de vista? (+1 tolera redondeos)
+    thumbPrev.classList.toggle('off', !overflow);                     // si todas caben, el botón izquierdo se oculta
+    thumbNext.classList.toggle('off', !overflow);                     // y el derecho también
+    thumbPrev.disabled = thumbs.scrollLeft <= 1;                      // sin nada a la izquierda: deshabilitado
+    thumbNext.disabled = thumbs.scrollLeft + thumbs.clientWidth >= thumbs.scrollWidth - 1; // sin nada a la derecha: deshabilitado
+  }
+  const thumbStep = () => Math.max(120, Math.round(thumbs.clientWidth * 0.8)); // cuánto se mueve por clic: ~80% de lo visible
+  thumbPrev.onclick = () => thumbs.scrollBy({ left: -thumbStep(), behavior: 'smooth' }); // ‹ desplaza a la izquierda
+  thumbNext.onclick = () => thumbs.scrollBy({ left: thumbStep(), behavior: 'smooth' });  // › desplaza a la derecha
+  thumbs.addEventListener('scroll', updateThumbNav, { passive: true }); // al desplazarse (botones, rueda, flechas del teclado) se actualizan los botones
+  new ResizeObserver(updateThumbNav).observe(thumbs);                 // si cambia el ancho de la franja (ventana, minimizar/expandir), también
+  thumbs.addEventListener('wheel', (e) => {                           // la rueda del mouse recorre la franja en horizontal
+    if (thumbs.scrollWidth <= thumbs.clientWidth) return;             // si todas caben, no se interviene
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;              // los gestos horizontales (trackpad) ya funcionan solos
+    e.preventDefault();                                               // se evita el comportamiento por defecto
+    thumbs.scrollLeft += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // el giro vertical pasa a horizontal (Firefox reporta "líneas", se convierten a píxeles)
+  }, { passive: false });                                             // necesario para poder usar preventDefault
 
   // ---------------------------------------------------------------- minimizar la franja
   const MIN_KEY = 'wp-strip-min';                                     // clave para recordar el estado

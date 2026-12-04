@@ -82,6 +82,7 @@ GmorksNodes/
     ├── editor_dialog.js             # Diálogo del editor de personajes
     ├── prompt_cleaner.js            # Limpiador de prompts (atajo y ajustes)
     ├── watchpoint-floating.js       # Previsualización flotante dentro del grafo (floating_preview)
+    ├── watchpoint_open_viewer.js    # Botón "Open viewer" del nodo Watch Point
     └── wp_list_buttons.js           # Botón "RESET STATE" del ciclador
 ```
 
@@ -189,8 +190,9 @@ así que puedes dejarlo en medio de la cadena.
 - **`monitor_preview`** envía las imágenes al **visor web** y al historial.
 - **`floating_preview`** es el widget flotante dentro del propio grafo de ComfyUI (no cambió).
 
-**El visor** es una página de tu propio ComfyUI. Ábrela en una pestaña aparte y déjala
-abierta; puedes arrastrarla al monitor que quieras:
+**El visor** es una página de tu propio ComfyUI. Lo más fácil es el botón **Open viewer**
+del propio nodo: lo abre en otra pestaña (y si ya está abierto, lo trae al frente). Déjalo
+abierto y arrástralo al monitor que quieras. También puedes escribir la dirección a mano:
 
 ```
 http://127.0.0.1:8188/gmorks/watchpoint/        (cambia la dirección si usas otro puerto)
