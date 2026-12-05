@@ -52,6 +52,11 @@ body {
 .dot[data-state="open"] { background: var(--ok); box-shadow: 0 0 0 3px rgba(101,214,160,.13), 0 0 12px rgba(101,214,160,.35); }
 .dot[data-state="connecting"] { background: var(--warn); box-shadow: 0 0 0 3px rgba(242,189,104,.13); }
 .dot[data-state="closed"] { background: var(--bad); box-shadow: 0 0 0 3px rgba(255,125,134,.13); }
+/* Indicador "ComfyUI está ejecutando": ocupa un hueco fijo aunque esté oculto; solo anima cuando se ve */
+.work { flex: none; width: 16px; height: 16px; margin-left: -6px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; } /* oculto: mismo tamaño, invisible */
+.work.on { opacity: 1; visibility: visible; transition: opacity .18s ease, visibility 0s; animation: work-spin .9s linear infinite; } /* visible: aparece con fundido y gira */
+@keyframes work-spin { to { transform: rotate(360deg); } }                                                       /* una vuelta completa */
+@media (prefers-reduced-motion: reduce) { .work.on { animation: work-pulse 1.8s ease-in-out infinite; } @keyframes work-pulse { 50% { opacity: .35; } } } /* si el sistema pide menos movimiento, en vez de girar late suavemente */
 .meta { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .meta > * { padding: 5px 8px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.035); border-radius: 6px; }
 .meta .err { color: var(--bad); background: rgba(255,125,134,.08); }
@@ -163,6 +168,7 @@ body.fs .bar, body.fs .strip { display: none; }
 <body>
 <header class="bar">
   <div class="status"><i class="dot" id="dot" data-state="connecting"></i><span id="statusText">Conectando…</span></div>
+  <i class="work" id="work" title="ComfyUI está ejecutando un workflow" aria-hidden="true"></i> <!-- indicador de ejecución (hueco fijo, justo después del estado) -->
   <div class="meta" id="meta"></div>
   <div class="spacer"></div>
   <div class="tools" aria-label="Controles del visor">
@@ -213,6 +219,7 @@ body.fs .bar, body.fs .strip { display: none; }
   const $ = (id) => document.getElementById(id);                      // atajo para buscar elementos por id
   const stage = $('stage'), img = $('img'), empty = $('empty');       // visor, imagen y mensaje vacío
   const dot = $('dot'), statusText = $('statusText'), meta = $('meta'); // estado de conexión y metadatos
+  const work = $('work');                                             // ícono de "ComfyUI está ejecutando"
   const zoomLabel = $('zoom'), side = $('side'), textBox = $('text'); // porcentaje, panel y texto
   const sideInfo = $('sideInfo');                                     // bloque de info (tamaño y peso) del panel
   const btnText = $('btnText'), strip = $('strip'), thumbs = $('thumbs'); // botón de texto, historial y su fila
@@ -378,6 +385,7 @@ body.fs .bar, body.fs .strip { display: none; }
   function setStatus(state) {                                         // actualiza el indicador de conexión
     dot.dataset.state = state;                                        // color del punto
     setFavicon(state);                                                // el favicon sigue al estado de conexión
+    onConnState(state);                                               // el indicador de ejecución depende de que haya conexión
     statusText.textContent = { open: 'Conectado', connecting: 'Conectando…', closed: 'Sin conexión, reintentando' }[state]; // texto
   }
 
@@ -697,6 +705,44 @@ body.fs .bar, body.fs .strip { display: none; }
     }
   });
 
+  // ---------------------------------------------------------------- indicador "ComfyUI está ejecutando"
+  const EXEC_SHOW_DELAY = 400;                                        // ms que debe durar la ejecución antes de mostrar el ícono (evita parpadeos con workflows rápidos o en caché)
+  const EXEC_MIN_VISIBLE = 800;                                       // ms mínimos que el ícono se queda visible una vez que apareció
+  let connState = 'connecting';                                       // último estado de la conexión
+  let execRunning = false;                                            // lo último que dijo el servidor: ¿ComfyUI está ejecutando?
+  let workVisible = false, workShownAt = 0;                           // ¿el ícono se ve ahora? y desde cuándo
+  let workShowTimer = null, workHideTimer = null;                     // esperas pendientes para mostrar y para ocultar
+  function showWork(v) {                                              // muestra u oculta el ícono de inmediato
+    workVisible = v;                                                  // se recuerda el estado
+    if (v) workShownAt = Date.now();                                  // se anota cuándo apareció
+    work.classList.toggle('on', v);                                   // la clase lo muestra (con animación) o lo oculta
+    work.setAttribute('aria-hidden', String(!v));                     // accesibilidad: oculto para lectores de pantalla cuando no se ve
+  }
+  function applyWork() {                                              // decide qué hacer según lo que dice el servidor y el estado de la conexión
+    const should = execRunning && connState === 'open';               // solo se muestra si hay conexión y el servidor dice que se ejecuta
+    if (should) {                                                     // hay que mostrarlo
+      clearTimeout(workHideTimer); workHideTimer = null;              // se cancela cualquier ocultamiento pendiente
+      if (!workVisible && !workShowTimer) {                           // si aún no se ve y no hay una espera en marcha...
+        workShowTimer = setTimeout(() => {                            // ...se espera el retraso corto
+          workShowTimer = null;                                       // la espera terminó
+          if (execRunning && connState === 'open') showWork(true);    // si sigue ejecutando, aparece
+        }, EXEC_SHOW_DELAY);                                          // duración de la espera
+      }
+    } else {                                                          // hay que apagarlo
+      clearTimeout(workShowTimer); workShowTimer = null;              // se cancela la aparición pendiente (el workflow terminó rápido)
+      if (workVisible && !workHideTimer) {                            // si se ve y no hay un ocultamiento en marcha...
+        const wait = connState === 'open' ? Math.max(0, EXEC_MIN_VISIBLE - (Date.now() - workShownAt)) : 0; // ...espera lo que falte del tiempo mínimo (sin espera si se perdió la conexión)
+        workHideTimer = setTimeout(() => { workHideTimer = null; showWork(false); }, wait); // y se oculta
+      }
+    }
+  }
+  function onConnState(state) {                                       // se llama cada vez que cambia el estado de la conexión
+    connState = state;                                                // se recuerda
+    if (state !== 'open') execRunning = false;                        // sin conexión no se puede saber el estado real: se asume que no
+    applyWork();                                                      // se actualiza el ícono
+  }
+  function setExecuting(running) { execRunning = !!running; applyWork(); } // el servidor avisa: empezó (true) o terminó (false) la ejecución
+
   // ---------------------------------------------------------------- conexión con el servidor
   let ws = null, retry = 0, pingTimer = null, lastRx = 0;             // conexión, reintentos, temporizador de ping y hora del último mensaje recibido
   function connect() {                                                // abre el WebSocket con el servidor
@@ -716,10 +762,11 @@ body.fs .bar, body.fs .strip { display: none; }
       let m;                                                          // mensaje ya interpretado
       try { m = JSON.parse(e.data); } catch { return; }               // si no es JSON válido, se ignora
       if (m.v && m.v !== PROTOCOL) { setMeta(['Versión distinta del servidor: recarga la página'], true); return; } // protocolo incompatible
-      if (m.type === 'connected') { discord = m.discord || discord; setHistory(m.history || []); } // al conectar: estado de Discord y todo el historial
+      if (m.type === 'connected') { discord = m.discord || discord; setHistory(m.history || []); setExecuting(m.running); } // al conectar: estado de Discord y todo el historial
       else if (m.type === 'history_changed') applyChange(m.added, m.removed); // imágenes nuevas o borradas
       else if (m.type === 'discord_progress') onDiscordProgress(m);   // avance de un envío a Discord
       else if (m.type === 'discord_done') onDiscordDone(m);           // fin de un envío a Discord
+      else if (m.type === 'exec') setExecuting(m.running);            // el servidor avisa que ComfyUI empezó o terminó de ejecutar
       else if (m.type === 'node_error') setMeta([m.message || 'Error en Watch Point'], true); // el nodo avisa de un problema
     };
     ws.onerror = () => { try { ws.close(); } catch {} };              // ante un error se cierra para que entre el reintento

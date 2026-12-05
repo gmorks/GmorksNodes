@@ -32,10 +32,13 @@ SEND_TIMEOUT = 2.0  # segundos máximos para enviarle UN mensaje a un navegador
 QUEUE_MAX = 256  # mensajes pendientes por pestaña (holgado para ráfagas); si se llena, esa pestaña se desconecta
 MAX_JSON_BODY = 64 * 1024  # tamaño máximo de una petición POST (64 KB)
 MAX_DELETE_IDS = 500  # máximo de ids por petición de borrado
+EXEC_POLL_SECONDS = 1.0  # cada cuánto se revisa si ComfyUI está ejecutando (solo mientras haya pestañas abiertas)
 COMPONENT = "WebBridge"  # nombre que aparece en el log
 _VIEWER_FILE = os.path.join(os.path.dirname(__file__), "viewer", "index.html")  # página del visor
 
 _clients = {}  # pestaña (WebSocket) -> su cola de mensajes (solo se toca desde el hilo del servidor)
+_exec_running = False  # último estado de ejecución que se anunció a las pestañas
+_exec_task = None  # tarea que vigila la cola de ComfyUI (solo existe mientras hay pestañas abiertas)
 
 
 def _get_loop():  # devuelve el bucle de eventos del servidor de ComfyUI (o None)
@@ -114,6 +117,37 @@ async def _writer(ws, queue):  # tarea que envía a UNA pestaña sus mensajes, e
         await _drop(ws)  # ...se desconecta (solo ella; las demás siguen)
 
 
+def _read_running():  # ¿ComfyUI tiene algo ejecutándose o esperando en la cola? (True/False; None si no se pudo saber)
+    try:  # fuera de ComfyUI (pruebas), o si ComfyUI cambia esta parte, no debe romper nada
+        from server import PromptServer  # servidor de ComfyUI
+        return PromptServer.instance.prompt_queue.get_tasks_remaining() > 0  # tareas en ejecución + pendientes
+    except Exception:  # si no está disponible...
+        return None  # ...no se sabe
+
+
+async def _exec_watcher():  # vigila la cola de ComfyUI y avisa a las pestañas cuando pasa de "libre" a "ejecutando" y viceversa
+    global _exec_running, _exec_task  # estado compartido
+    try:  # protegido: un fallo aquí nunca debe afectar a ComfyUI
+        while _clients:  # solo trabaja mientras haya pestañas abiertas
+            running = _read_running()  # estado actual
+            if running is not None and running != _exec_running:  # si cambió desde el último aviso...
+                _exec_running = running  # ...se recuerda
+                _broadcast_now({"v": PROTOCOL_VERSION, "type": "exec", "running": running})  # ...y se avisa a todas las pestañas
+            await asyncio.sleep(EXEC_POLL_SECONDS)  # espera antes de volver a mirar
+    except asyncio.CancelledError:  # si se cancela...
+        raise  # ...se deja terminar
+    except Exception as err:  # cualquier otro fallo...
+        wp_logger.error(f"El vigilante de ejecución se detuvo: {err}", COMPONENT)  # ...se anota (el visor simplemente no mostrará el ícono)
+    finally:  # al terminar por lo que sea...
+        _exec_task = None  # ...queda libre para arrancar de nuevo con la próxima pestaña
+
+
+def _ensure_exec_watcher():  # arranca el vigilante si no está corriendo
+    global _exec_task  # tarea compartida
+    if _exec_task is None or _exec_task.done():  # si no hay uno vivo...
+        _exec_task = asyncio.ensure_future(_exec_watcher())  # ...se arranca en el bucle del servidor
+
+
 def _origin_denied(request):  # rechaza peticiones que vengan de otro sitio web
     origin = request.headers.get("Origin")  # de dónde viene (si el navegador lo informa)
     if origin and urlparse(origin).netloc != request.headers.get("Host"):  # si es de otro origen...
@@ -143,7 +177,7 @@ async def state_route(request):  # GET /gmorks/watchpoint/state -> resumen (úti
     denied = _origin_denied(request)  # primero la protección de origen
     if denied is not None:  # si no está permitido...
         return denied  # ...se rechaza
-    return web.json_response({"v": PROTOCOL_VERSION, "clients": len(_clients), "history": history.info()})  # estado en JSON
+    return web.json_response({"v": PROTOCOL_VERSION, "clients": len(_clients), "history": history.info(), "running": _exec_running})  # estado en JSON
 
 
 async def history_route(request):  # GET /gmorks/watchpoint/history -> lista completa del historial
@@ -240,16 +274,21 @@ def _handle_client_message(ws, raw):  # procesa un mensaje que manda el navegado
 
 
 async def ws_route(request):  # GET /gmorks/watchpoint/ws -> WebSocket del visor
+    global _exec_running  # se va a leer y actualizar el estado compartido
     denied = _origin_denied(request)  # primero la protección de origen
     if denied is not None:  # si no está permitido...
         return denied  # ...se rechaza
     ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=65536)  # conexión con latido cada 20 s y mensajes pequeños
     await ws.prepare(request)  # se completa el saludo del WebSocket
+    running = _read_running()  # estado actual de ComfyUI (para la bienvenida de esta pestaña)
+    if not _clients:  # si es la primera pestaña abierta...
+        _exec_running = bool(running)  # ...el vigilante parte de lo que hay ahora (así no manda un aviso repetido)
     queue = asyncio.Queue(maxsize=QUEUE_MAX)  # cola de esta pestaña
     _clients[ws] = queue  # esta pestaña ya recibe avisos
+    _ensure_exec_watcher()  # se asegura de que alguien vigile la cola mientras haya pestañas abiertas
     writer = asyncio.ensure_future(_writer(ws, queue))  # su escritor propio
     try:  # se atiende a la pestaña
-        _enqueue(ws, {"v": PROTOCOL_VERSION, "type": "connected", "history": history.list_public(), "discord": discord_send.status()})  # bienvenida con todo el historial y el estado de Discord
+        _enqueue(ws, {"v": PROTOCOL_VERSION, "type": "connected", "history": history.list_public(), "discord": discord_send.status(), "running": bool(running)})  # bienvenida con todo el historial, el estado de Discord y si ComfyUI ya está ejecutando
         async for msg in ws:  # por cada mensaje que llegue...
             if msg.type == WSMsgType.TEXT:  # si es texto...
                 _handle_client_message(ws, msg.data)  # ...se procesa
