@@ -15,6 +15,82 @@
   solo de interfaz: no se guarda en el workflow (`serialize: false`, igual que
   "Edit character" y "RESET STATE"), así que no cambia las entradas del nodo ni los valores
   guardados de `floating_preview` y `monitor_preview`.
+- **Botón en la barra superior de ComfyUI** (`web/toolbar.js`, con su ícono en
+  `web/assets/wp-icon.svg`): abre el visor de Watch Point en otra pestaña, o lo trae al frente
+  si ya está abierto, haya o no un nodo Watch Point en el workflow. El ícono se dibuja como
+  máscara CSS del SVG, así que toma el color del tema claro u oscuro, y la dirección se arma
+  con `api.fileURL`, por lo que respeta el puerto y la ruta base de ComfyUI. Requiere un
+  frontend de ComfyUI con botones en la barra superior (`actionBarButtons`).
+- **Indicador de ejecución** en el visor: anillo animado junto al estado de conexión mientras
+  ComfyUI ejecuta. `watchpoint/web_bridge.py` vigila la cola de ComfyUI (cada segundo y solo
+  mientras haya pestañas abiertas, con `get_tasks_remaining()`), así que cubre éxito, error y
+  cancelación sin depender de eventos concretos de cada versión, y no se apaga entre
+  generaciones encoladas seguidas. Nuevo mensaje `exec` por WebSocket (con `running` y
+  `prompt_id`); `connected` y `/state` también informan `running` y `prompt_id`. El visor
+  espera 400 ms antes de mostrarlo y lo mantiene al menos 800 ms (constantes
+  `EXEC_SHOW_DELAY` y `EXEC_MIN_VISIBLE` en `index.html`); se apaga de inmediato si se pierde
+  la conexión y respeta `prefers-reduced-motion`.
+- **Preview en vivo** de los samplers en el visor, con etiqueta "Generando…".
+  `web_bridge.py` engancha `ProgressRegistry.update_progress` (de `comfy_execution.progress`)
+  a nivel de clase: primero se ejecuta lo de ComfyUI intacto y después se manda el fotograma
+  (nuevo mensaje `live_frame`) con un tope de 2 fps, reducido a 512 px como máximo y en JPEG
+  calidad 70 (`LIVE_FPS`, `LIVE_MAX_SIDE` y `LIVE_JPEG_QUALITY` al inicio del archivo; nunca
+  mayor que `--preview-size`). Los fotogramas van por un carril propio con un solo aviso por
+  pestaña, así que un sampler muy rápido no llena la cola ni desconecta el visor. Si falla el
+  enganche, solo se desactiva el preview y se anota en el log. Solo se muestra con **Más
+  reciente** activo; al llegar la imagen real (o al terminar o cortarse el prompt) la capa live
+  se retira, y con zoom manual el tamaño en pantalla no salta entre preview e imagen final.
+- **Botón Cancelar** en el visor y ruta `POST /gmorks/watchpoint/cancel`
+  (`{"prompt_id": ...}`). Usa `PromptQueue.interrupt_if_running(prompt_id)`, que comprueba y
+  corta de forma atómica, así que nunca cancela un prompt distinto al que se veía; la cola
+  sigue. Lleva las mismas protecciones que las rutas de borrado (cabecera `X-Watchpoint` y
+  mismo origen). Aparece mientras haya una generación en curso (con o sin preview), pasa a
+  "Cancelando…" y, si el servidor responde que ese prompt ya no corría, no asume que se
+  canceló.
+- **Favicon de estado de conexión:** ● (relleno) conectado, ○ (hueco) sin conexión o
+  reconectando. Son SVG propios dentro del JS, sin archivos externos; la forma, no el color,
+  marca el estado.
+- **Franja de historial:** botones ‹ › para recorrerla (se ocultan si todas las miniaturas
+  caben y se deshabilitan en los extremos) y rueda del mouse en horizontal.
+- **Bloque de información** en el panel lateral (ventana ancha): tamaño y peso de la imagen,
+  en texto pequeño y apagado; hora, posición en el lote y nodo quedan en el tooltip.
+
+### Changed
+
+- **Panel de texto del visor:** ahora empuja la imagen en lugar de aparecer sobre ella, mide
+  como máximo 340 px o el 45 % de la ventana, y se abre y cierra con una transición corta. En
+  ventana ancha (más de 900 px) arranca abierto y en angosta, cerrado; recuerda lo que el
+  usuario elija mientras la página siga abierta. Ya no se cierra ni se deshabilita cuando la
+  imagen no trae texto: muestra "Sin texto".
+- **Tamaño y peso de la imagen:** en ventana ancha viven en el panel lateral y el espacio de
+  información de la barra superior queda solo para avisos y errores; en ventana angosta se
+  siguen viendo en la barra. La hora ya no se muestra a la vista.
+- **Zoom manual al redimensionar:** si el visor cambia de tamaño (ventana, apertura del panel),
+  la escala y el punto del centro se conservan. Con la imagen ajustada a la ventana sigue
+  reajustándose como siempre.
+- Miniaturas del historial más pequeñas (72 px, antes 104) y con menos separación; la barra de
+  desplazamiento del navegador ya no se ve.
+- `web_bridge.py`: el aviso `connected` incluye `running` y `prompt_id`. `PROTOCOL_VERSION`
+  sigue en 2: los mensajes y campos nuevos son aditivos y una página antigua los ignora.
+
+### Notes
+
+- **Verificación:** el indicador de ejecución, el preview en vivo y el botón Cancelar se
+  verificaron con ComfyUI real. Antes se probaron con un ComfyUI y un navegador simulados
+  (frecuencia de fotogramas, carril de fotogramas, orden de mensajes, retrasos de aparición,
+  rutas de cancelar con sus protecciones).
+- El preview depende de una pieza interna de ComfyUI (`comfy_execution.progress`), revisada
+  contra `progress.py`, `execution.py`, `latent_preview.py` y `cli_args.py` al implementarlo.
+  Tras actualizar ComfyUI conviene repetir la prueba; si esa pieza cambia, el preview se
+  desactiva solo (aviso "No pude enganchar el progreso de ComfyUI" en el log) y el resto del
+  visor sigue funcionando.
+- El método de preview de ComfyUI (`--preview-method`) por defecto es `none`: sin activarlo no
+  hay fotogramas. Con TAESD la vista es más fiel; con el decoder ausente ComfyUI usa
+  Latent2RGB (más borroso).
+- Conocido: mientras se ve el preview, el panel de texto sigue mostrando el texto de la imagen
+  anterior hasta que llega la nueva; el zoom se expresa respecto al tamaño del preview (por
+  ejemplo 200 % para el mismo tamaño en pantalla de una imagen final al 100 %); y cancelar
+  durante el VAE decode o un escalado puede tardar hasta el siguiente avance de progreso.
 
 ## [1.1.0] — 2026-12-02
 

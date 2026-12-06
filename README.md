@@ -58,7 +58,7 @@ GmorksNodes/
 │
 ├── watchpoint/                  # 👁️ Watch Point
 │   ├── node.py                  #    Nodo V1 WatchPoint + registro y limpieza global
-│   ├── web_bridge.py            #    Rutas HTTP y WebSocket del visor (/gmorks/watchpoint/*)
+│   ├── web_bridge.py            #    Rutas HTTP y WebSocket del visor (/gmorks/watchpoint/*), vigilante de ejecución y preview en vivo
 │   ├── history.py               #    Historial de imágenes por sesión (data/watchpoint_history/)
 │   ├── discord_send.py          #    Envío manual del historial a Discord (con respaldo del workflow)
 │   ├── logger.py                #    Logging estructurado (WatchPointLogger)
@@ -77,10 +77,13 @@ GmorksNodes/
 ├── data/                        # Estado local (no se sube a git): list_state.json del ciclador
 │                                #   y watchpoint_history/ (historial de Watch Point, por sesión)
 │
-└── web/                         # Todo el JavaScript que ComfyUI sirve (WEB_DIRECTORY)
+└── web/                         # JavaScript e íconos que ComfyUI sirve (WEB_DIRECTORY)
+    ├── assets/
+    │   └── wp-icon.svg              # Ícono de Watch Point para el botón de la barra superior
     ├── character_library_editor.js  # Botón "Edit character" en el nodo
     ├── editor_dialog.js             # Diálogo del editor de personajes
     ├── prompt_cleaner.js            # Limpiador de prompts (atajo y ajustes)
+    ├── toolbar.js                   # Botón de la barra superior de ComfyUI que abre el visor de Watch Point
     ├── watchpoint-floating.js       # Previsualización flotante dentro del grafo (floating_preview)
     ├── watchpoint_open_viewer.js    # Botón "Open viewer" del nodo Watch Point
     └── wp_list_buttons.js           # Botón "RESET STATE" del ciclador
@@ -191,8 +194,10 @@ así que puedes dejarlo en medio de la cadena.
 - **`floating_preview`** es el widget flotante dentro del propio grafo de ComfyUI (no cambió).
 
 **El visor** es una página de tu propio ComfyUI. Lo más fácil es el botón **Open viewer**
-del propio nodo: lo abre en otra pestaña (y si ya está abierto, lo trae al frente). Déjalo
-abierto y arrástralo al monitor que quieras. También puedes escribir la dirección a mano:
+del propio nodo: lo abre en otra pestaña (y si ya está abierto, lo trae al frente). También
+hay un botón con el ícono de Watch Point en la **barra superior de ComfyUI** (tooltip
+"WatchPoint Viewer") que hace lo mismo y está siempre a la mano, aunque el workflow no tenga
+un nodo Watch Point. Déjalo abierto y arrástralo al monitor que quieras. También puedes escribir la dirección a mano:
 
 ```
 http://127.0.0.1:8188/gmorks/watchpoint/        (cambia la dirección si usas otro puerto)
@@ -201,6 +206,31 @@ http://127.0.0.1:8188/gmorks/watchpoint/        (cambia la dirección si usas ot
 - Zoom con la rueda, arrastrar para mover, **Ajustar**, **1:1**, pantalla completa y panel
   de texto. Si se cae la conexión, se reconecta sola.
 - **Cerrar la pestaña nunca afecta al workflow**: el nodo solo publica la imagen y sigue.
+  (La única acción del visor que sí toca a ComfyUI es **Cancelar**, a propósito; ver abajo.)
+- **Se adapta al tamaño de la ventana.** En ventana ancha (más de 900 px) el panel de texto
+  está abierto al lado de la imagen y muestra el tamaño y el peso de la imagen en un bloque
+  fijo al fondo; la hora, la posición en el lote y el nodo salen al pasar el mouse. En
+  ventana angosta el panel arranca cerrado y el tamaño y el peso se ven en la barra superior.
+  El panel **empuja** la imagen (nunca la tapa), ocupa como máximo 340 px o el 45 % de la
+  ventana, y si ya estabas haciendo zoom, el punto que tenías al centro se queda al centro.
+  El panel recuerda si lo abriste o cerraste, y si una imagen no trae texto se queda abierto
+  diciendo "Sin texto".
+- **La pestaña muestra el estado de la conexión**: ● (círculo relleno) conectado, ○ (hueco)
+  sin conexión o reconectando.
+- **Indicador de ejecución:** un anillo que gira junto al estado de conexión mientras ComfyUI
+  está ejecutando un workflow (hay algo corriendo o esperando en la cola). Aparece solo si la
+  ejecución dura más de unos instantes, para no parpadear con workflows rápidos o en caché, y
+  se apaga también tras un error, una cancelación o si se pierde la conexión.
+- **Preview en vivo:** mientras un sampler trabaja, el visor muestra su avance con la etiqueta
+  "Generando…" (unos 2 fotogramas por segundo, 512 px como máximo). Cuando llega la imagen
+  real, la reemplaza sin que el zoom salte. Solo se ve con **Más reciente** activo. Para que
+  haya preview, ComfyUI debe tener activado un método de vista previa de latentes (por ejemplo
+  el argumento `--preview-method taesd` o el ajuste equivalente del frontend); con el método en
+  `none` no llegan fotogramas y el visor se comporta como antes. Su tamaño máximo lo fija
+  `--preview-size` de ComfyUI (512 por defecto).
+- **Cancelar:** botón rojo en la barra superior, junto al zoom, que aparece mientras ComfyUI
+  ejecuta (haya preview o no). Interrumpe **solo la generación en curso**; si tenías más en la
+  cola, siguen. Pasa a "Cancelando…" hasta que ComfyUI termina de parar.
 - **Historial por sesión:** una franja de miniaturas con todas las imágenes (los lotes
   completos, con una insignia `2/4`). Se guarda en `data/watchpoint_history/` y **se borra
   al arrancar ComfyUI** (no se conserva entre reinicios). Dentro de una sesión hay un tope
@@ -220,6 +250,8 @@ http://127.0.0.1:8188/gmorks/watchpoint/        (cambia la dirección si usas ot
 | Borrar | **Borrar selección** (borra también del disco) |
 | Minimizar la franja | Botón **Minimizar** (o la tecla H para ocultarla por completo) |
 | Ajustar / tamaño real / texto | F / 1 / T |
+| Recorrer la franja de miniaturas | Botones ‹ › o rueda del mouse (los botones se ocultan si todas caben) |
+| Cancelar la generación en curso | Botón **Cancelar** (solo aparece mientras ComfyUI ejecuta) |
 
 **Enviar a Discord:** el botón **Enviar a Discord** manda la selección (o la imagen que estás
 viendo) usando el mismo `discord/config.ini` del nodo Preview Image (Discord). El webhook
