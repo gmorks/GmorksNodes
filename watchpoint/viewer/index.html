@@ -57,6 +57,17 @@ body {
 .work.on { opacity: 1; visibility: visible; transition: opacity .18s ease, visibility 0s; animation: work-spin .9s linear infinite; } /* visible: aparece con fundido y gira */
 @keyframes work-spin { to { transform: rotate(360deg); } }                                                       /* una vuelta completa */
 @media (prefers-reduced-motion: reduce) { .work.on { animation: work-pulse 1.8s ease-in-out infinite; } @keyframes work-pulse { 50% { opacity: .35; } } } /* si el sistema pide menos movimiento, en vez de girar late suavemente */
+/* Etiqueta "Generando…" sobre el visor (solo mientras se ve el preview) */
+.live-tag { position: absolute; top: 12px; left: 12px; z-index: 2; display: flex; align-items: center; gap: 7px; padding: 4px 10px; color: var(--muted); font-size: 12px; background: rgba(20,26,35,.78); border: 1px solid var(--line); border-radius: 999px; pointer-events: none; } /* discreta y sin capturar clics (no estorba al zoom ni al paneo) */
+.live-tag[hidden] { display: none; }                                                                             /* el display:flex de arriba anularía el atributo hidden */
+.live-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: live-pulse 1.4s ease-in-out infinite; } /* puntito que late */
+@keyframes live-pulse { 50% { opacity: .3; } }                                                                   /* latido suave */
+/* Botón cancelar: rojo, antes de los controles de zoom, con un divisor para no pulsarlo por error al hacer zoom */
+.cancel-wrap { display: flex; align-items: center; gap: 8px; flex: none; }                                        /* botón + divisor */
+.cancel-wrap[hidden] { display: none; }                                                                          /* oculto cuando no hay generación en curso */
+.cancel-sep { width: 1px; height: 20px; background: var(--line-strong); }                                         /* divisor vertical */
+#btnCancel { color: var(--bad); background: rgba(255,125,134,.1); border-color: rgba(255,125,134,.35); }         /* rojo discreto */
+#btnCancel:hover:not(:disabled) { background: rgba(255,125,134,.2); border-color: rgba(255,125,134,.55); }       /* un poco más intenso al pasar el mouse */
 .meta { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .meta > * { padding: 5px 8px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.035); border-radius: 6px; }
 .meta .err { color: var(--bad); background: rgba(255,125,134,.08); }
@@ -171,6 +182,10 @@ body.fs .bar, body.fs .strip { display: none; }
   <i class="work" id="work" title="ComfyUI está ejecutando un workflow" aria-hidden="true"></i> <!-- indicador de ejecución (hueco fijo, justo después del estado) -->
   <div class="meta" id="meta"></div>
   <div class="spacer"></div>
+  <div class="cancel-wrap" id="cancelWrap" hidden> <!-- cancelar la generación en curso (solo aparece mientras hay una) -->
+    <button id="btnCancel" title="Cancelar la generación en curso (la cola sigue)" aria-label="Cancelar la generación en curso">Cancelar</button>
+    <i class="cancel-sep" aria-hidden="true"></i>
+  </div>
   <div class="tools" aria-label="Controles del visor">
     <span class="zoom" id="zoom">100%</span>
     <button id="btnZoomOut" title="Alejar (-)" aria-label="Alejar"></button>
@@ -185,6 +200,7 @@ body.fs .bar, body.fs .strip { display: none; }
 <main class="body">                                     <!-- zona principal -->
   <section class="stage" id="stage">                <!-- visor -->
     <img id="img" alt="Imagen recibida por Watch Point" draggable="false" hidden> <!-- la imagen -->
+    <div class="live-tag" id="liveTag" hidden>Generando…</div> <!-- etiqueta del preview en vivo -->
     <p class="empty" id="empty">Todavía no llegó ninguna imagen. Activa monitor_preview en un nodo Watch Point y ejecuta el workflow.</p> <!-- estado vacío -->
   </section>
   <aside class="side closed" id="side">             <!-- panel lateral (el JS lo abre o cierra) -->
@@ -220,6 +236,7 @@ body.fs .bar, body.fs .strip { display: none; }
   const stage = $('stage'), img = $('img'), empty = $('empty');       // visor, imagen y mensaje vacío
   const dot = $('dot'), statusText = $('statusText'), meta = $('meta'); // estado de conexión y metadatos
   const work = $('work');                                             // ícono de "ComfyUI está ejecutando"
+  const liveTag = $('liveTag'), cancelWrap = $('cancelWrap'), btnCancel = $('btnCancel'); // etiqueta del preview y botón de cancelar
   const zoomLabel = $('zoom'), side = $('side'), textBox = $('text'); // porcentaje, panel y texto
   const sideInfo = $('sideInfo');                                     // bloque de info (tamaño y peso) del panel
   const btnText = $('btnText'), strip = $('strip'), thumbs = $('thumbs'); // botón de texto, historial y su fila
@@ -419,20 +436,17 @@ body.fs .bar, body.fs .strip { display: none; }
   function showEntry(id) {                                            // muestra una imagen del historial en el visor
     const e = byId.get(id);                                           // sus datos
     if (!e) return;                                                   // si no existe, nada
+    const wasLive = leaveLive();                                      // si se estaba viendo el preview, se sale de él (la imagen real lo reemplaza)
     currentId = id;                                                   // es la que se está viendo
     updateStrip();                                                    // se marca en el historial
     const token = ++loadToken;                                        // número de esta carga
     const probe = new Image();                                        // imagen auxiliar para precargar sin parpadeos
     probe.onload = () => {                                            // cuando ya cargó...
       if (token !== loadToken) return;                                // ...y no llegó otra más nueva mientras tanto
-      st.natW = probe.naturalWidth;                                   // ancho real
-      st.natH = probe.naturalHeight;                                  // alto real
       img.src = probe.src;                                            // se pone en el visor
-      img.style.width = st.natW + 'px';                               // tamaño real en CSS
-      img.style.height = st.natH + 'px';                              // tamaño real en CSS
+      setNatural(probe.naturalWidth, probe.naturalHeight, wasLive);   // tamaño real; si venía del preview, el tamaño en pantalla no salta
       img.hidden = false;                                             // se muestra
       empty.hidden = true;                                            // se oculta el mensaje vacío
-      if (st.mode === 'fit') fit(); else apply();                     // si estaba ajustada se reajusta; si no, se respeta el zoom manual
       setMeta(infoFor(e), false);                                     // tamaño y peso en el header (solo se ve en angosto)
       meta.title = detailFor(e).join('  ·  ');                        // hora, lote y nodo en tooltip
       sideInfo.textContent = infoFor(e).join('  ·  ');                // tamaño y peso en el panel (solo se ve en amplio)
@@ -462,6 +476,7 @@ body.fs .bar, body.fs .strip { display: none; }
 
   function clearViewer() {                                            // deja el visor como al inicio (historial vacío)
     ++loadToken;                                                      // se invalidan cargas en curso
+    leaveLive();                                                      // y se apaga la capa live si estaba
     currentId = null;                                                 // nada actual
     st.natW = st.natH = 0;                                            // sin imagen
     img.hidden = true;                                                // se oculta la imagen
@@ -543,6 +558,7 @@ body.fs .bar, body.fs .strip { display: none; }
 
   btnFollow.onclick = () => {                                         // botón Más reciente
     follow = !follow;                                                 // alterna
+    if (!follow && live.on) restoreAfterLive();                       // con "Más reciente" apagado no se muestra nada del preview
     if (follow && history.length) showEntry(history[history.length - 1].id); // al activarlo salta a la última
     else updateStrip();                                               // si no, solo se repinta
   };
@@ -717,6 +733,7 @@ body.fs .bar, body.fs .strip { display: none; }
     if (v) workShownAt = Date.now();                                  // se anota cuándo apareció
     work.classList.toggle('on', v);                                   // la clase lo muestra (con animación) o lo oculta
     work.setAttribute('aria-hidden', String(!v));                     // accesibilidad: oculto para lectores de pantalla cuando no se ve
+    updateCancel();                                                   // el botón de cancelar depende de que el indicador ya se vea
   }
   function applyWork() {                                              // decide qué hacer según lo que dice el servidor y el estado de la conexión
     const should = execRunning && connState === 'open';               // solo se muestra si hay conexión y el servidor dice que se ejecuta
@@ -738,10 +755,93 @@ body.fs .bar, body.fs .strip { display: none; }
   }
   function onConnState(state) {                                       // se llama cada vez que cambia el estado de la conexión
     connState = state;                                                // se recuerda
-    if (state !== 'open') execRunning = false;                        // sin conexión no se puede saber el estado real: se asume que no
+    if (state !== 'open') {                                           // sin conexión...
+      execRunning = false; execPromptId = null; cancelling = null;    // ...no se puede saber el estado real: se asume que no hay nada ejecutándose
+      restoreAfterLive();                                             // ...y se limpia la capa live (vuelve la última imagen del historial)
+    }
     applyWork();                                                      // se actualiza el ícono
   }
-  function setExecuting(running) { execRunning = !!running; applyWork(); } // el servidor avisa: empezó (true) o terminó (false) la ejecución
+  function setExecuting(running, promptId) {                         // el servidor avisa: empezó o terminó, y de qué prompt se trata
+    execRunning = !!running;                                          // ¿ejecutando?
+    const pid = running ? (promptId || null) : null;                  // prompt en curso (si lo informó)
+    if (live.on && (!running || (pid && live.promptId && pid !== live.promptId))) restoreAfterLive(); // terminó, o ya es otro prompt: se limpia la capa live
+    if (cancelling && (!running || (pid && pid !== cancelling))) cancelling = null; // el prompt que se cancelaba ya terminó: se deja de mostrar "Cancelando…"
+    if (pid) execPromptId = pid; else if (!running) execPromptId = null; // se recuerda el prompt (un aviso sin id a media ejecución no lo borra)
+    applyWork();                                                      // se actualiza el ícono de ejecución
+    updateCancel();                                                   // y el botón de cancelar
+  }
+
+  // ---------------------------------------------------------------- live preview y cancelar
+  const live = { on: false, promptId: null, token: 0 };               // capa live: ¿se está viendo?, de qué prompt es, y numerador de frames (descarta los que llegan tarde)
+  let execPromptId = null;                                            // prompt que ComfyUI está ejecutando (lo informa el servidor)
+  let cancelling = null;                                              // prompt que se está cancelando (para mostrar "Cancelando…")
+
+  function setNatural(w, h, keepSize) {                               // cambia el tamaño real de la imagen mostrada (preview <-> imagen final)
+    if (keepSize && st.natW && st.mode === 'free') st.scale *= st.natW / w; // con zoom manual el tamaño en pantalla NO salta (p. ej. preview 512 -> final 1024)
+    st.natW = w; st.natH = h;                                         // nuevo tamaño real
+    img.style.width = w + 'px'; img.style.height = h + 'px';          // tamaño real en CSS
+    if (st.mode === 'fit') fit(); else apply();                       // ajustada: se reajusta; manual: se respeta el zoom
+  }
+
+  function showLiveFrame(m) {                                         // muestra un frame del preview
+    if (!follow || connState !== 'open') return;                      // con "Más reciente" apagado no se muestra nada del preview
+    const token = ++live.token;                                       // número de este frame
+    const probe = new Image();                                        // precarga para evitar parpadeos
+    probe.onload = () => {                                            // cuando ya cargó...
+      if (token !== live.token || !follow) return;                    // ...y sigue siendo el más reciente (y "Más reciente" sigue activo)
+      const first = !live.on;                                         // ¿es el primer frame de esta capa?
+      if (first) ++loadToken;                                         // se cancelan cargas de imágenes reales en curso (el preview manda)
+      live.on = true; live.promptId = m.prompt_id || null;            // la capa está activa
+      img.src = probe.src;                                            // se pone el frame
+      setNatural(probe.naturalWidth, probe.naturalHeight, first);     // en el primer frame se conserva el tamaño en pantalla
+      img.hidden = false; empty.hidden = true; liveTag.hidden = false; // se muestran imagen y etiqueta
+      if (first) {                                                    // al empezar el preview...
+        setMeta([], false); meta.title = '';                          // ...tamaño y peso de la imagen anterior no aplican (header)
+        sideInfo.textContent = ''; sideInfo.title = '';               // ...ni en el panel
+      }
+    };
+    probe.src = m.image;                                              // empieza la carga (el frame viene como data:image/jpeg)
+  }
+
+  function leaveLive() {                                              // sale del modo live SIN cambiar la imagen mostrada (devuelve si estaba activo)
+    if (!live.on) return false;                                       // si no estaba, nada
+    live.on = false; ++live.token; liveTag.hidden = true;             // se apaga, se descartan frames pendientes y se oculta la etiqueta
+    return true;                                                      // sí estaba
+  }
+
+  function restoreAfterLive() {                                       // el prompt terminó o se cortó: se limpia la capa y vuelve la imagen del historial
+    if (!leaveLive()) return;                                         // si no había capa, nada
+    if (!history.length) { clearViewer(); return; }                   // sin historial, el visor queda vacío
+    showEntry(follow || !byId.has(currentId) ? history[history.length - 1].id : currentId); // la última (o la que se estaba viendo si "Más reciente" está apagado)
+  }
+
+  function updateCancel() {                                           // muestra u oculta el botón de cancelar y su texto
+    const show = connState === 'open' && execRunning && !!execPromptId && workVisible; // hay generación en curso, de prompt conocido, y el indicador ya se ve
+    cancelWrap.hidden = !show;                                        // visible solo entonces
+    const busy = show && cancelling === execPromptId;                 // ¿ya se pidió cancelar este prompt?
+    btnCancel.disabled = busy;                                        // mientras se cancela, no se puede volver a pulsar
+    btnCancel.textContent = busy ? 'Cancelando…' : 'Cancelar';        // texto según el estado
+  }
+
+  btnCancel.onclick = async () => {                                   // clic en Cancelar (directo, sin confirmación)
+    const pid = execPromptId;                                         // prompt a cancelar
+    if (!pid || cancelling === pid) return;                           // sin prompt o ya cancelándose
+    cancelling = pid; updateCancel();                                 // pasa a "Cancelando…"
+    try {                                                             // se pide al servidor
+      const r = await fetch(`${API}/cancel`, {                        // ruta de cancelar
+        method: 'POST',                                               // es una escritura
+        headers: { 'Content-Type': 'application/json', 'X-Watchpoint': '1' }, // cabecera propia exigida por el servidor
+        body: JSON.stringify({ prompt_id: pid }),                     // solo ese prompt
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);                 // si falla, error
+      const data = await r.json();                                    // respuesta
+      if (!data.interrupted && cancelling === pid) { cancelling = null; updateCancel(); } // el servidor lo ignoró (ya había terminado): no se asume éxito
+    } catch (err) {                                                   // si algo falla...
+      if (cancelling === pid) cancelling = null;                      // ...se deja de mostrar "Cancelando…"
+      updateCancel();                                                 // ...se actualiza el botón
+      setMeta(['No pude cancelar: ' + err.message], true);            // ...y se avisa en la barra
+    }
+  };
 
   // ---------------------------------------------------------------- conexión con el servidor
   let ws = null, retry = 0, pingTimer = null, lastRx = 0;             // conexión, reintentos, temporizador de ping y hora del último mensaje recibido
@@ -762,11 +862,12 @@ body.fs .bar, body.fs .strip { display: none; }
       let m;                                                          // mensaje ya interpretado
       try { m = JSON.parse(e.data); } catch { return; }               // si no es JSON válido, se ignora
       if (m.v && m.v !== PROTOCOL) { setMeta(['Versión distinta del servidor: recarga la página'], true); return; } // protocolo incompatible
-      if (m.type === 'connected') { discord = m.discord || discord; setHistory(m.history || []); setExecuting(m.running); } // al conectar: estado de Discord y todo el historial
+      if (m.type === 'connected') { discord = m.discord || discord; setHistory(m.history || []); setExecuting(m.running, m.prompt_id); } // al conectar: estado de Discord y todo el historial
       else if (m.type === 'history_changed') applyChange(m.added, m.removed); // imágenes nuevas o borradas
       else if (m.type === 'discord_progress') onDiscordProgress(m);   // avance de un envío a Discord
       else if (m.type === 'discord_done') onDiscordDone(m);           // fin de un envío a Discord
-      else if (m.type === 'exec') setExecuting(m.running);            // el servidor avisa que ComfyUI empezó o terminó de ejecutar
+      else if (m.type === 'exec') setExecuting(m.running, m.prompt_id); // el servidor avisa que ComfyUI empezó o terminó de ejecutar (y qué prompt)
+      else if (m.type === 'live_frame') showLiveFrame(m);             // llegó un frame del preview
       else if (m.type === 'node_error') setMeta([m.message || 'Error en Watch Point'], true); // el nodo avisa de un problema
     };
     ws.onerror = () => { try { ws.close(); } catch {} };              // ante un error se cierra para que entre el reintento
