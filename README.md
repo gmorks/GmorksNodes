@@ -41,6 +41,7 @@ GmorksNodes/
 │
 ├── character_library/           # 📚 Character Library + 🖼️ Character Refs
 │   ├── nodes.py                 #    Nodos V3 (io.ComfyNode)
+│   ├── constants.py             #    Límites compartidos del editor (MAX_JSON_BODY, MAX_RESTORE_BODY)
 │   ├── character_logic.py       #    Lógica de prompt, outfit, accesorio y referencias
 │   ├── library_store.py         #    Almacenamiento en disco (carpetas por personaje)
 │   ├── editor_api.py            #    Leer/guardar con revisión, validación y respaldo
@@ -64,7 +65,6 @@ GmorksNodes/
 │   ├── logger.py                #    Logging estructurado (WatchPointLogger)
 │   ├── viewer/
 │   │   └── index.html           #    Página del visor (HTML, CSS y JS en un solo archivo)
-│   ├── preview_monitor_icon.png #    Icono (sin uso por ahora)
 │   └── __init__.py
 │
 ├── discord/                     # 📤 Preview Image (Discord)
