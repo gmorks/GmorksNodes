@@ -86,6 +86,8 @@ button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { color: var(--muted-2); cursor: default; opacity: .42; }
 button[aria-pressed="true"] { color: #d9ccff; background: var(--accent-soft); border-color: rgba(167,139,250,.42); }
+#btnFollow[aria-pressed="true"] { color: #d6f5e6; background: rgba(101,214,160,.15); border-color: rgba(101,214,160,.45); } /* activado: verde en vez de morado para marcar claramente que se está siguiendo lo más nuevo */
+#btnFollow[aria-pressed="true"]:hover:not(:disabled) { background: rgba(101,214,160,.24); border-color: rgba(101,214,160,.6); } /* hover con el estado activo: un poco más intenso */
 button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 /* Controles iconográficos: los títulos conservan la ayuda y accesibilidad */
 .tools button, .strip-actions button { width: 36px; min-width: 36px; padding: 0; font-size: 0; }
